@@ -2,76 +2,38 @@
 
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { BsArrowDown, BsArrowDownUp, BsArrowUp } from "react-icons/bs";
-
-/** What a column sorts by. Null values always sort last. */
-export type SortValue = string | number | Date | null;
-
-type SortDirection = "asc" | "desc";
+import ColumnHeaderMenu, {
+  type ColumnFilter,
+  type SortDirection,
+} from "./column-header-menu";
 
 export type DataTableColumn<T> = {
   label: string;
   /** A fixed Tailwind width, e.g. "w-[149px]"; the table layout is fixed. */
   width: string;
   render: (row: T) => ReactNode;
-  /** Given, the column's header sorts the rows by this value when clicked. */
-  sortValue?: (row: T) => SortValue;
-  /** Given, the table starts sorted by this column in this direction. */
-  defaultSort?: SortDirection;
+  /** The value the column sorts by. Left out, the column can't be sorted. */
+  sortValue?: (row: T) => string | number | null;
+  /** Lets the user filter from the column's header. */
+  filter?: ColumnFilter;
 };
 
-/** Sorts by the column with this label. */
-type DataTableSort = { label: string; direction: SortDirection };
+type SortState = { label: string; direction: SortDirection } | null;
 
-const SORT_UI = {
-  asc: { Icon: BsArrowUp, ariaSort: "ascending" },
-  desc: { Icon: BsArrowDown, ariaSort: "descending" },
-} as const;
-
-const collator = new Intl.Collator("en-CA", {
-  sensitivity: "base",
-  numeric: true,
-});
-
-const toNumber = (value: NonNullable<SortValue>) =>
-  value instanceof Date ? value.getTime() : Number(value);
-
-function compareSortValues(
-  a: NonNullable<SortValue>,
-  b: NonNullable<SortValue>,
+/** Empty values always go last, whichever way the column is sorted. */
+function compareValues(
+  a: string | number | null,
+  b: string | number | null,
+  direction: SortDirection,
 ) {
-  if (typeof a === "string" && typeof b === "string") {
-    return collator.compare(a, b);
-  }
-  return toNumber(a) - toNumber(b);
-}
-
-/** `Array.prototype.sort` is stable, so rows that tie keep their order. */
-function sortRows<T>(
-  rows: T[],
-  columns: DataTableColumn<T>[],
-  sort: DataTableSort | null,
-) {
-  const sortValue =
-    sort && columns.find(({ label }) => label === sort.label)?.sortValue;
-  if (!sort || !sortValue) return rows;
-
-  const sign = sort.direction === "asc" ? 1 : -1;
-  return [...rows].sort((rowA, rowB) => {
-    const a = sortValue(rowA);
-    const b = sortValue(rowB);
-    // Nulls last in both directions.
-    if (a === null || b === null)
-      return Number(a === null) - Number(b === null);
-    return sign * compareSortValues(a, b);
-  });
-}
-
-function initialSort<T>(columns: DataTableColumn<T>[]): DataTableSort | null {
-  const column = columns.find(({ defaultSort }) => defaultSort);
-  return column?.defaultSort
-    ? { label: column.label, direction: column.defaultSort }
-    : null;
+  const aEmpty = a === null || a === "";
+  const bEmpty = b === null || b === "";
+  if (aEmpty || bEmpty) return aEmpty === bEmpty ? 0 : aEmpty ? 1 : -1;
+  const result =
+    typeof a === "number" && typeof b === "number"
+      ? a - b
+      : String(a).localeCompare(String(b), undefined, { sensitivity: "base" });
+  return direction === "asc" ? result : -result;
 }
 
 /** Turns on the checkbox column. Only the rows passed in can be selected. */
@@ -108,19 +70,23 @@ export default function DataTable<T>({
   selection,
 }: DataTableProps<T>) {
   const router = useRouter();
-  const [sort, setSort] = useState(() => initialSort(columns));
+  const [sort, setSort] = useState<SortState>(null);
 
-  const sortedRows = sortRows(rows, columns, sort);
-  const rowIds = selection ? rows.map(getRowId) : [];
+  const sortColumn = sort
+    ? columns.find(({ label }) => label === sort.label)
+    : undefined;
+  const sortedRows =
+    sort && sortColumn?.sortValue
+      ? [...rows].sort((a, b) =>
+          compareValues(
+            sortColumn.sortValue!(a),
+            sortColumn.sortValue!(b),
+            sort.direction,
+          ),
+        )
+      : rows;
 
-  const toggleSort = (label: string) =>
-    setSort((current) => ({
-      label,
-      direction:
-        current?.label === label && current.direction === "asc"
-          ? "desc"
-          : "asc",
-    }));
+  const rowIds = rows.map(getRowId);
   const allSelected =
     selection !== undefined &&
     rowIds.length > 0 &&
@@ -153,38 +119,37 @@ export default function DataTable<T>({
                 />
               </th>
             )}
-            {columns.map(({ label, width, sortValue }) => {
-              const sortUi =
-                sort?.label === label ? SORT_UI[sort.direction] : undefined;
-              const SortIcon = sortUi?.Icon ?? BsArrowDownUp;
-              return (
-                <th
-                  key={label}
-                  aria-sort={
-                    sortValue ? (sortUi?.ariaSort ?? "none") : undefined
+            {columns.map(({ label, width, sortValue, filter }) => (
+              <th
+                key={label}
+                aria-sort={
+                  sort?.label === label
+                    ? sort.direction === "asc"
+                      ? "ascending"
+                      : "descending"
+                    : undefined
+                }
+                className={`${width} p-2 text-left font-bold text-[#162022] border-r border-sandstone-300`}
+              >
+                <ColumnHeaderMenu
+                  label={label}
+                  sortDirection={
+                    sortValue
+                      ? sort?.label === label
+                        ? sort.direction
+                        : null
+                      : undefined
                   }
-                  className={`${width} p-2 text-left font-bold text-[#162022] border-r border-sandstone-300`}
-                >
-                  {sortValue ? (
-                    <button
-                      type="button"
-                      onClick={() => toggleSort(label)}
-                      className="flex w-full items-center justify-between gap-1 text-left font-bold cursor-pointer"
-                    >
-                      <span className="truncate">{label}</span>
-                      <SortIcon
-                        aria-hidden
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          sortUi ? "text-navy-900" : "text-sandstone-500"
-                        }`}
-                      />
-                    </button>
-                  ) : (
-                    label
-                  )}
-                </th>
-              );
-            })}
+                  onSort={
+                    sortValue
+                      ? (direction) =>
+                          setSort(direction ? { label, direction } : null)
+                      : undefined
+                  }
+                  filter={filter}
+                />
+              </th>
+            ))}
           </tr>
         </thead>
 
