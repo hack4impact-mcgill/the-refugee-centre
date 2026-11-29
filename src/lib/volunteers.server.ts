@@ -39,35 +39,56 @@ type SelectedVolunteer = Prisma.VolunteerGetPayload<{
   select: typeof volunteerSelect;
 }>;
 
-type ShiftCountOf = (
-  volunteerId: string,
-  status: "ACCEPTED" | "REJECTED",
-) => number;
+type ShiftCounts = Pick<
+  VolunteerRecord,
+  "attendedShifts" | "noShows" | "notAcceptedShifts"
+>;
 
-/** Counts accepted and refused shift offers, per volunteer. */
+type ShiftCountsOf = (volunteerId: string) => ShiftCounts;
+
+/**
+ * Counts each volunteer's shift offers over all time: accepted shifts they
+ * attended or didn't show up to (the numbers the ranking's filters and score
+ * use), and offers they didn't accept, as the shift history page groups them.
+ */
 async function countShifts(
   where: Prisma.ShiftAssignmentWhereInput = {},
-): Promise<ShiftCountOf> {
-  const counts = await prisma.shiftAssignment.groupBy({
-    by: ["volunteerId", "status"],
-    where: { ...where, status: { in: ["ACCEPTED", "REJECTED"] } },
+): Promise<ShiftCountsOf> {
+  const groups = await prisma.shiftAssignment.groupBy({
+    by: ["volunteerId", "status", "attendance"],
+    where,
     _count: { _all: true },
   });
-  return (volunteerId, status) =>
-    counts.find(
-      (count) => count.volunteerId === volunteerId && count.status === status,
-    )?._count._all ?? 0;
+
+  const countsById = new Map<string, ShiftCounts>();
+  for (const { volunteerId, status, attendance, _count } of groups) {
+    const counts = countsById.get(volunteerId) ?? {
+      attendedShifts: 0,
+      noShows: 0,
+      notAcceptedShifts: 0,
+    };
+    if (status !== "ACCEPTED") counts.notAcceptedShifts += _count._all;
+    else if (attendance === "ATTENDED") counts.attendedShifts += _count._all;
+    else if (attendance === "NO_SHOW") counts.noShows += _count._all;
+    countsById.set(volunteerId, counts);
+  }
+
+  return (volunteerId) =>
+    countsById.get(volunteerId) ?? {
+      attendedShifts: 0,
+      noShows: 0,
+      notAcceptedShifts: 0,
+    };
 }
 
 function toRecord(
   volunteer: SelectedVolunteer,
-  countOf: ShiftCountOf,
+  countsOf: ShiftCountsOf,
 ): VolunteerRecord {
   return {
     ...volunteer,
     positions: volunteer.positions.map(({ position }) => position),
-    approvedShifts: countOf(volunteer.id, "ACCEPTED"),
-    refusedShifts: countOf(volunteer.id, "REJECTED"),
+    ...countsOf(volunteer.id),
   };
 }
 
@@ -91,7 +112,7 @@ export async function getVolunteerTableData(): Promise<{
 }> {
   if (!(await isSignedIn())) redirect("/login");
 
-  const [volunteers, countOf, positions] = await Promise.all([
+  const [volunteers, countsOf, positions] = await Promise.all([
     prisma.volunteer.findMany({
       orderBy: { name: "asc" },
       select: volunteerSelect,
@@ -101,7 +122,7 @@ export async function getVolunteerTableData(): Promise<{
   ]);
 
   return {
-    volunteers: volunteers.map((volunteer) => toRecord(volunteer, countOf)),
+    volunteers: volunteers.map((volunteer) => toRecord(volunteer, countsOf)),
     positionNames: positions.map(({ name }) => name),
   };
 }
@@ -122,14 +143,14 @@ export async function getVolunteerProfile(
   if (!(await isSignedIn())) redirect("/login");
   if (!isVolunteerId(volunteerId)) return null;
 
-  const [volunteer, countOf] = await Promise.all([
+  const [volunteer, countsOf] = await Promise.all([
     prisma.volunteer.findUnique({
       where: { id: volunteerId },
       select: volunteerSelect,
     }),
     countShifts({ volunteerId }),
   ]);
-  return volunteer && toRecord(volunteer, countOf);
+  return volunteer && toRecord(volunteer, countsOf);
 }
 
 export type ShiftHistoryEntry = {

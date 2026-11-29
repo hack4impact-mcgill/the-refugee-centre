@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { BsPencilSquare } from "react-icons/bs";
+import NoShowLimitBadge from "@/components/no-show-limit-badge";
 import { DayOfWeek } from "@/generated/prisma/enums";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
 import { shiftHistoryHref } from "@/lib/shift-history";
@@ -105,24 +106,38 @@ export default async function VolunteerProfilePage({
           value={volunteer.positions.map(({ name }) => name).join(", ")}
         />
         <ProfileField
-          label="Approved Shifts"
+          label="Shifts Attended"
           value={
             <Link
-              href={shiftHistoryHref(volunteer.id, "upcoming")}
+              href={shiftHistoryHref(volunteer.id, "past-accepted")}
               className={shiftsLinkClassName}
             >
-              {volunteer.approvedShifts}
+              {volunteer.attendedShifts}
             </Link>
           }
         />
         <ProfileField
-          label="Declined Shifts"
+          label="No-Shows"
+          value={
+            <>
+              <Link
+                href={shiftHistoryHref(volunteer.id, "past-accepted")}
+                className={shiftsLinkClassName}
+              >
+                {volunteer.noShows}
+              </Link>
+              <NoShowLimitBadge noShows={volunteer.noShows} />
+            </>
+          }
+        />
+        <ProfileField
+          label="Offers Not Accepted"
           value={
             <Link
               href={shiftHistoryHref(volunteer.id, "not-accepted")}
               className={shiftsLinkClassName}
             >
-              {volunteer.refusedShifts}
+              {volunteer.notAcceptedShifts}
             </Link>
           }
         />

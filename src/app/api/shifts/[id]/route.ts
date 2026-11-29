@@ -57,7 +57,7 @@ export type DeleteConfirmationRequired = {
 /**
  * Deletes a shift, with its assignments. A shift that has started and that
  * volunteers accepted or refused is only deleted with `?confirm=true`, since
- * that also removes it from their accepted and refused counts; without it,
+ * that also removes it from their shift history and counts; without it,
  * responds 409 with a `DeleteConfirmationRequired` body.
  */
 export async function DELETE(

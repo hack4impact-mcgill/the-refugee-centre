@@ -45,6 +45,14 @@ export function shiftHistoryHref(
   return `/volunteers/${volunteerId}/shifts#${group}`;
 }
 
+/**
+ * Whether a volunteer has as many no-shows as the ranking allows, so is no
+ * longer offered shifts.
+ */
+export function reachedNoShowLimit(noShows: number) {
+  return noShows >= RANKING_CONFIG.maxNoShows;
+}
+
 /** The labels of accepted offers, one per attendance, in display order. */
 export const ACCEPTED_HISTORY_LABELS = Object.values(ATTENDANCE_LABELS);
 

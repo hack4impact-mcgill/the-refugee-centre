@@ -107,10 +107,15 @@ export type VolunteerRecord = {
   phone: string | null;
   languages: Language[];
   positions: { id: string; name: string }[];
-  /** Shift offers the volunteer accepted. */
-  approvedShifts: number;
-  /** Shift offers the volunteer rejected. */
-  refusedShifts: number;
+  /** Accepted shifts the volunteer showed up to, over all time. */
+  attendedShifts: number;
+  /** Accepted shifts the volunteer didn't show up to, over all time. */
+  noShows: number;
+  /**
+   * Offers the volunteer didn't accept (pending, declined, expired, withdrawn
+   * or cancelled), over all time.
+   */
+  notAcceptedShifts: number;
   /** Weekly windows; minutes are counted from midnight. */
   availability: AvailabilityWindow[];
   notes: string | null;
