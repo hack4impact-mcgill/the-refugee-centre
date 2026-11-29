@@ -53,6 +53,29 @@ export function historyStatusLabel(
     : STATUS_LABELS[status];
 }
 
+/** An accepted shift that hasn't started, so has no attendance yet. */
+export const UPCOMING_LABEL = "Upcoming";
+
+/** A volunteer's history: upcoming shifts first, then the History labels. */
+export const VOLUNTEER_HISTORY_LABELS = [
+  UPCOMING_LABEL,
+  ...HISTORY_STATUS_LABELS,
+];
+
+/**
+ * `historyStatusLabel`, except an accepted shift that hasn't started is
+ * "Upcoming" rather than "Not Marked".
+ */
+export function volunteerHistoryLabel(
+  status: AssignmentStatus,
+  attendance: Attendance,
+  startTime: Date,
+  now: Date,
+) {
+  if (status === "ACCEPTED" && startTime > now) return UPCOMING_LABEL;
+  return historyStatusLabel(status, attendance);
+}
+
 /** What an all-day shift counts as, per day, until real hours are recorded. */
 const ALL_DAY_SHIFT_HOURS = 8;
 

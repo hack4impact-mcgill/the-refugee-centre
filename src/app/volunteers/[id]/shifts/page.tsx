@@ -2,46 +2,35 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BsArrowLeft } from "react-icons/bs";
-import { formatShiftWhen } from "@/lib/shift-history";
+import { formatHours, formatShiftWhen } from "@/lib/shift-history";
 import {
   getVolunteerShiftHistory,
-  type ShiftHistoryEntry,
+  type ShiftHistorySection,
 } from "@/lib/volunteers.server";
 
 export const metadata: Metadata = {
   title: "Shift history | The Refugee Centre",
 };
 
-function ShiftList({
-  title,
-  shifts,
-  empty,
-}: {
-  title: string;
-  shifts: ShiftHistoryEntry[];
-  empty: string;
-}) {
+function ShiftList({ label, shifts }: ShiftHistorySection) {
   return (
-    <section aria-label={title} className="flex flex-col gap-3">
+    <section aria-label={label} className="flex flex-col gap-3">
       <h3 className="text-h6">
-        {title} <span className="text-sandstone-600">({shifts.length})</span>
+        {label} <span className="text-sandstone-600">({shifts.length})</span>
       </h3>
-      {shifts.length === 0 ? (
-        <p className="text-body2 text-sandstone-600">{empty}</p>
-      ) : (
-        <ul className="flex max-w-2xl flex-col divide-y divide-sandstone-300 rounded-lg border border-sandstone-300 bg-white">
-          {shifts.map((shift) => (
-            <li key={shift.shiftId} className="flex flex-col px-4 py-3">
-              <span className="truncate text-body1 text-navy-900">
-                {shift.title}
-              </span>
-              <span className="text-body2 text-sandstone-600">
-                {formatShiftWhen(shift)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="flex max-w-2xl flex-col divide-y divide-sandstone-300 rounded-lg border border-sandstone-300 bg-white">
+        {shifts.map((shift) => (
+          <li key={shift.shiftId} className="flex flex-col px-4 py-3">
+            <span className="truncate text-body1 text-navy-900">
+              {shift.title}
+            </span>
+            <span className="text-body2 text-sandstone-600">
+              {formatShiftWhen(shift)}
+              {shift.hours !== null && ` · ${formatHours(shift.hours)}h`}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -70,16 +59,13 @@ export default async function VolunteerShiftsPage({
       </div>
 
       <div className="flex flex-col gap-8 px-8 py-6">
-        <ShiftList
-          title="Accepted shifts"
-          shifts={history.accepted}
-          empty="No accepted shifts yet."
-        />
-        <ShiftList
-          title="Refused shifts"
-          shifts={history.refused}
-          empty="No refused shifts."
-        />
+        {history.sections.length === 0 ? (
+          <p className="text-body2 text-sandstone-600">No shifts yet.</p>
+        ) : (
+          history.sections.map((section) => (
+            <ShiftList key={section.label} {...section} />
+          ))
+        )}
       </div>
     </div>
   );
