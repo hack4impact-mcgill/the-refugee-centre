@@ -34,10 +34,16 @@ const STATUS_LABELS: Record<Exclude<AssignmentStatus, "ACCEPTED">, string> = {
   CANCELLED_BY_VOLUNTEER: "Cancelled",
 };
 
+/** The labels of accepted offers, one per attendance, in display order. */
+export const ACCEPTED_HISTORY_LABELS = Object.values(ATTENDANCE_LABELS);
+
+/** The labels of offers that weren't accepted, in display order. */
+export const NOT_ACCEPTED_HISTORY_LABELS = Object.values(STATUS_LABELS);
+
 /** Every label `historyStatusLabel` can return, for filters. */
 export const HISTORY_STATUS_LABELS = [
-  ...Object.values(ATTENDANCE_LABELS),
-  ...Object.values(STATUS_LABELS),
+  ...ACCEPTED_HISTORY_LABELS,
+  ...NOT_ACCEPTED_HISTORY_LABELS,
 ];
 
 /**
@@ -51,29 +57,6 @@ export function historyStatusLabel(
   return status === "ACCEPTED"
     ? ATTENDANCE_LABELS[attendance]
     : STATUS_LABELS[status];
-}
-
-/** An accepted shift that hasn't started, so has no attendance yet. */
-export const UPCOMING_LABEL = "Upcoming";
-
-/** A volunteer's history: upcoming shifts first, then the History labels. */
-export const VOLUNTEER_HISTORY_LABELS = [
-  UPCOMING_LABEL,
-  ...HISTORY_STATUS_LABELS,
-];
-
-/**
- * `historyStatusLabel`, except an accepted shift that hasn't started is
- * "Upcoming" rather than "Not Marked".
- */
-export function volunteerHistoryLabel(
-  status: AssignmentStatus,
-  attendance: Attendance,
-  startTime: Date,
-  now: Date,
-) {
-  if (status === "ACCEPTED" && startTime > now) return UPCOMING_LABEL;
-  return historyStatusLabel(status, attendance);
 }
 
 /** What an all-day shift counts as, per day, until real hours are recorded. */

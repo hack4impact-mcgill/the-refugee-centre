@@ -4,12 +4,11 @@ import { redirect } from "next/navigation";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
+  ACCEPTED_HISTORY_LABELS,
   attendedHours,
   historyStatusLabel,
+  NOT_ACCEPTED_HISTORY_LABELS,
   type ShiftHistoryRow,
-  UPCOMING_LABEL,
-  VOLUNTEER_HISTORY_LABELS,
-  volunteerHistoryLabel,
 } from "@/lib/shift-history";
 import { isSignedIn } from "@/lib/supabase/server";
 import {
@@ -145,21 +144,30 @@ export type ShiftHistoryEntry = {
 };
 
 export type ShiftHistorySection = {
-  /** A `VOLUNTEER_HISTORY_LABELS` label, e.g. "Showed Up". */
+  /** A History page status label, e.g. "Showed Up". */
   label: string;
   shifts: ShiftHistoryEntry[];
 };
 
-/**
- * Every shift a volunteer was offered, labelled as on the History page and
- * grouped by label, skipping empty groups. Upcoming shifts come soonest first,
- * the rest most recent first. Returns null when there is no such volunteer.
- * Redirects signed-out users to /login.
- */
-export async function getVolunteerShiftHistory(volunteerId: string): Promise<{
+export type VolunteerShiftHistory = {
   name: string;
-  sections: ShiftHistorySection[];
-} | null> {
+  /** Accepted shifts that haven't started, soonest first. */
+  upcoming: ShiftHistoryEntry[];
+  /** Accepted shifts that have started, by attendance. */
+  accepted: ShiftHistorySection[];
+  /** Offers the volunteer didn't accept, by how they ended. */
+  notAccepted: ShiftHistorySection[];
+};
+
+/**
+ * Every shift a volunteer was offered, in three groups, labelled as on the
+ * History page. Empty sections are left out, and sections list the most recent
+ * shift first. Returns null when there is no such volunteer. Redirects
+ * signed-out users to /login.
+ */
+export async function getVolunteerShiftHistory(
+  volunteerId: string,
+): Promise<VolunteerShiftHistory | null> {
   if (!(await isSignedIn())) redirect("/login");
   if (!isVolunteerId(volunteerId)) return null;
 
@@ -189,22 +197,15 @@ export async function getVolunteerShiftHistory(volunteerId: string): Promise<{
   if (!volunteer) return null;
 
   const now = new Date();
-  const byLabel = new Map<string, ShiftHistoryEntry[]>(
-    VOLUNTEER_HISTORY_LABELS.map((label) => [label, []]),
-  );
+  const upcoming: ShiftHistoryEntry[] = [];
+  const byLabel = new Map<string, ShiftHistoryEntry[]>();
   for (const {
     status,
     attendance,
     respondedAt,
     shift,
   } of volunteer.assignments) {
-    const label = volunteerHistoryLabel(
-      status,
-      attendance,
-      shift.startTime,
-      now,
-    );
-    byLabel.get(label)!.push({
+    const entry: ShiftHistoryEntry = {
       shiftId: shift.id,
       title: shift.title,
       startTime: shift.startTime,
@@ -212,15 +213,26 @@ export async function getVolunteerShiftHistory(volunteerId: string): Promise<{
       allDay: shift.allDay,
       respondedAt,
       hours: attendedHours(shift, attendance),
-    });
+    };
+    if (status === "ACCEPTED" && shift.startTime > now) {
+      upcoming.unshift(entry);
+      continue;
+    }
+    const label = historyStatusLabel(status, attendance);
+    byLabel.set(label, [...(byLabel.get(label) ?? []), entry]);
   }
-  byLabel.get(UPCOMING_LABEL)!.reverse();
+
+  const sectionsFor = (labels: string[]) =>
+    labels.flatMap((label) => {
+      const shifts = byLabel.get(label);
+      return shifts ? [{ label, shifts }] : [];
+    });
 
   return {
     name: volunteer.name,
-    sections: [...byLabel]
-      .filter(([, shifts]) => shifts.length > 0)
-      .map(([label, shifts]) => ({ label, shifts })),
+    upcoming,
+    accepted: sectionsFor(ACCEPTED_HISTORY_LABELS),
+    notAccepted: sectionsFor(NOT_ACCEPTED_HISTORY_LABELS),
   };
 }
 

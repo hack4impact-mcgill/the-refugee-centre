@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BsArrowLeft } from "react-icons/bs";
 import { formatHours, formatShiftWhen } from "@/lib/shift-history";
 import {
   getVolunteerShiftHistory,
+  type ShiftHistoryEntry,
   type ShiftHistorySection,
 } from "@/lib/volunteers.server";
 
@@ -12,28 +14,77 @@ export const metadata: Metadata = {
   title: "Shift history | The Refugee Centre",
 };
 
-function ShiftList({ label, shifts }: ShiftHistorySection) {
+function ShiftList({ shifts }: { shifts: ShiftHistoryEntry[] }) {
   return (
-    <section aria-label={label} className="flex flex-col gap-3">
-      <h3 className="text-h6">
-        {label} <span className="text-sandstone-600">({shifts.length})</span>
-      </h3>
-      <ul className="flex max-w-2xl flex-col divide-y divide-sandstone-300 rounded-lg border border-sandstone-300 bg-white">
-        {shifts.map((shift) => (
-          <li key={shift.shiftId} className="flex flex-col px-4 py-3">
-            <span className="truncate text-body1 text-navy-900">
-              {shift.title}
-            </span>
-            <span className="text-body2 text-sandstone-600">
-              {formatShiftWhen(shift)}
-              {shift.hours !== null && ` · ${formatHours(shift.hours)}h`}
-            </span>
-          </li>
-        ))}
-      </ul>
+    <ul className="flex max-w-2xl flex-col divide-y divide-sandstone-300 rounded-lg border border-sandstone-300 bg-white">
+      {shifts.map((shift) => (
+        <li key={shift.shiftId} className="flex flex-col px-4 py-3">
+          <span className="truncate text-body1 text-navy-900">
+            {shift.title}
+          </span>
+          <span className="text-body2 text-sandstone-600">
+            {formatShiftWhen(shift)}
+            {shift.hours !== null && ` · ${formatHours(shift.hours)}h`}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Count({ count }: { count: number }) {
+  return <span className="font-normal text-sandstone-600">({count})</span>;
+}
+
+/** One of the page's three groups: Upcoming, Accepted or Not accepted. */
+function HistoryGroup({
+  title,
+  description,
+  count,
+  empty,
+  children,
+}: {
+  title: string;
+  description: string;
+  count: number;
+  empty: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1 border-b border-sandstone-300 pb-2">
+        <h3 className="text-h6">
+          {title} <Count count={count} />
+        </h3>
+        <p className="text-body2 text-sandstone-600">{description}</p>
+      </div>
+      {count === 0 ? (
+        <p className="text-body2 text-sandstone-600">{empty}</p>
+      ) : (
+        children
+      )}
     </section>
   );
 }
+
+/** A group's shifts, split into one labelled section per status. */
+function StatusSections({ sections }: { sections: ShiftHistorySection[] }) {
+  return (
+    <div className="flex flex-col gap-5 border-l-2 border-sandstone-300 pl-5">
+      {sections.map(({ label, shifts }) => (
+        <section key={label} aria-label={label} className="flex flex-col gap-2">
+          <h4 className="text-subtitle2 text-navy-900">
+            {label} <Count count={shifts.length} />
+          </h4>
+          <ShiftList shifts={shifts} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+const countOf = (sections: ShiftHistorySection[]) =>
+  sections.reduce((total, { shifts }) => total + shifts.length, 0);
 
 export default async function VolunteerShiftsPage({
   params,
@@ -58,14 +109,33 @@ export default async function VolunteerShiftsPage({
         <h2 className="truncate text-h5">{history.name}: shift history</h2>
       </div>
 
-      <div className="flex flex-col gap-8 px-8 py-6">
-        {history.sections.length === 0 ? (
-          <p className="text-body2 text-sandstone-600">No shifts yet.</p>
-        ) : (
-          history.sections.map((section) => (
-            <ShiftList key={section.label} {...section} />
-          ))
-        )}
+      <div className="flex flex-col gap-10 px-8 py-6">
+        <HistoryGroup
+          title="Upcoming"
+          description="Accepted shifts that haven't started yet."
+          count={history.upcoming.length}
+          empty="No upcoming shifts."
+        >
+          <ShiftList shifts={history.upcoming} />
+        </HistoryGroup>
+
+        <HistoryGroup
+          title="Accepted"
+          description="Accepted shifts that have started, by attendance."
+          count={countOf(history.accepted)}
+          empty="No accepted shifts have started yet."
+        >
+          <StatusSections sections={history.accepted} />
+        </HistoryGroup>
+
+        <HistoryGroup
+          title="Not accepted"
+          description="Offers the volunteer didn't accept, by how they ended."
+          count={countOf(history.notAccepted)}
+          empty="No other offers."
+        >
+          <StatusSections sections={history.notAccepted} />
+        </HistoryGroup>
       </div>
     </div>
   );
