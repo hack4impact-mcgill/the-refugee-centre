@@ -15,20 +15,29 @@ import TableToolbar, {
 import { toast } from "@/components/toast";
 import { Language } from "@/generated/prisma/enums";
 import type { VolunteerRecord } from "@/lib/schemas/volunteer";
+import {
+  shiftHistoryHref,
+  type ShiftHistoryGroupId,
+} from "@/lib/shift-history";
 import { formatAvailabilityWindow } from "@/lib/volunteers";
 import { deleteVolunteers } from "./actions";
 
-/** A shift count that opens the volunteer's accepted and refused shifts. */
+/**
+ * A shift count that opens the volunteer's shift history at the group where
+ * those shifts start.
+ */
 function ShiftHistoryLink({
   volunteer,
   count,
+  group,
 }: {
   volunteer: VolunteerRecord;
   count: number;
+  group: ShiftHistoryGroupId;
 }) {
   return (
     <Link
-      href={`/volunteers/${volunteer.id}/shifts`}
+      href={shiftHistoryHref(volunteer.id, group)}
       aria-label={`${count}, view shift history for ${volunteer.name}`}
       className="text-navy-900 underline decoration-sandstone-400 underline-offset-2 hover:decoration-navy-900"
     >
@@ -98,13 +107,25 @@ const buildColumns = (
   {
     label: "# Approved Shifts",
     width: "w-[149px]",
-    render: (v) => <ShiftHistoryLink volunteer={v} count={v.approvedShifts} />,
+    render: (v) => (
+      <ShiftHistoryLink
+        volunteer={v}
+        count={v.approvedShifts}
+        group="upcoming"
+      />
+    ),
     sortValue: (v) => v.approvedShifts,
   },
   {
-    label: "# Refused Shifts",
+    label: "# Declined Shifts",
     width: "w-[149px]",
-    render: (v) => <ShiftHistoryLink volunteer={v} count={v.refusedShifts} />,
+    render: (v) => (
+      <ShiftHistoryLink
+        volunteer={v}
+        count={v.refusedShifts}
+        group="not-accepted"
+      />
+    ),
     sortValue: (v) => v.refusedShifts,
   },
   {

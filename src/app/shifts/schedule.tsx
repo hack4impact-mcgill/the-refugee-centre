@@ -443,7 +443,7 @@ export default function Schedule() {
           confirmingDelete?.affectedVolunteers === 1
             ? "1 volunteer"
             : `${confirmingDelete?.affectedVolunteers} volunteers`
-        } accepted or refused it. Deleting it removes it from their accepted and refused shift counts. This can't be undone.`}
+        } accepted or declined it. Deleting it removes it from their approved and declined shift counts. This can't be undone.`}
         confirmLabel="Yes, delete shift"
         pendingLabel="Deleting…"
         pending={pending === "delete"}

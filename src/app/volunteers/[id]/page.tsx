@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { BsPencilSquare } from "react-icons/bs";
 import { DayOfWeek } from "@/generated/prisma/enums";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
+import { shiftHistoryHref } from "@/lib/shift-history";
 import { formatDayName, formatTimeRange } from "@/lib/volunteers";
 import { getVolunteerProfile } from "@/lib/volunteers.server";
 
@@ -73,7 +74,6 @@ export default async function VolunteerProfilePage({
 }: PageProps<"/volunteers/[id]">) {
   const volunteer = await getVolunteerProfile((await params).id);
   if (!volunteer) notFound();
-  const shiftsHref = `/volunteers/${volunteer.id}/shifts`;
 
   return (
     <div className="flex min-h-full flex-col">
@@ -107,15 +107,21 @@ export default async function VolunteerProfilePage({
         <ProfileField
           label="Approved Shifts"
           value={
-            <Link href={shiftsHref} className={shiftsLinkClassName}>
+            <Link
+              href={shiftHistoryHref(volunteer.id, "upcoming")}
+              className={shiftsLinkClassName}
+            >
               {volunteer.approvedShifts}
             </Link>
           }
         />
         <ProfileField
-          label="Refused Shifts"
+          label="Declined Shifts"
           value={
-            <Link href={shiftsHref} className={shiftsLinkClassName}>
+            <Link
+              href={shiftHistoryHref(volunteer.id, "not-accepted")}
+              className={shiftsLinkClassName}
+            >
               {volunteer.refusedShifts}
             </Link>
           }

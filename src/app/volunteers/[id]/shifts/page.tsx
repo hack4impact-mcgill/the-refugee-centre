@@ -3,7 +3,11 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BsArrowLeft } from "react-icons/bs";
-import { formatHours, formatShiftWhen } from "@/lib/shift-history";
+import {
+  formatHours,
+  formatShiftWhen,
+  type ShiftHistoryGroupId,
+} from "@/lib/shift-history";
 import {
   getVolunteerShiftHistory,
   type ShiftHistoryEntry,
@@ -36,14 +40,19 @@ function Count({ count }: { count: number }) {
   return <span className="font-normal text-sandstone-600">({count})</span>;
 }
 
-/** One of the page's three groups: Upcoming, Accepted or Not accepted. */
+/**
+ * One of the page's three groups: Upcoming, Past accepted or Not accepted.
+ * `id` is the anchor the volunteers table and profile link to.
+ */
 function HistoryGroup({
+  id,
   title,
   description,
   count,
   empty,
   children,
 }: {
+  id: ShiftHistoryGroupId;
   title: string;
   description: string;
   count: number;
@@ -51,7 +60,11 @@ function HistoryGroup({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-4">
+    <section
+      id={id}
+      aria-label={title}
+      className="flex scroll-mt-6 flex-col gap-4"
+    >
       <div className="flex flex-col gap-1 border-b border-sandstone-300 pb-2">
         <h3 className="text-h6">
           {title} <Count count={count} />
@@ -111,6 +124,7 @@ export default async function VolunteerShiftsPage({
 
       <div className="flex flex-col gap-10 px-8 py-6">
         <HistoryGroup
+          id="upcoming"
           title="Upcoming"
           description="Accepted shifts that haven't started yet."
           count={history.upcoming.length}
@@ -120,7 +134,8 @@ export default async function VolunteerShiftsPage({
         </HistoryGroup>
 
         <HistoryGroup
-          title="Accepted"
+          id="past-accepted"
+          title="Past accepted"
           description="Accepted shifts that have started, by attendance."
           count={countOf(history.accepted)}
           empty="No accepted shifts have started yet."
@@ -129,6 +144,7 @@ export default async function VolunteerShiftsPage({
         </HistoryGroup>
 
         <HistoryGroup
+          id="not-accepted"
           title="Not accepted"
           description="Offers the volunteer didn't accept, by how they ended."
           count={countOf(history.notAccepted)}

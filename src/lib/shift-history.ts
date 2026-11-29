@@ -34,6 +34,17 @@ const STATUS_LABELS: Record<Exclude<AssignmentStatus, "ACCEPTED">, string> = {
   CANCELLED_BY_VOLUNTEER: "Cancelled",
 };
 
+/** The anchors of a volunteer's shift history page's three groups. */
+export type ShiftHistoryGroupId = "upcoming" | "past-accepted" | "not-accepted";
+
+/** Links to one group of a volunteer's shift history page. */
+export function shiftHistoryHref(
+  volunteerId: string,
+  group: ShiftHistoryGroupId,
+) {
+  return `/volunteers/${volunteerId}/shifts#${group}`;
+}
+
 /** The labels of accepted offers, one per attendance, in display order. */
 export const ACCEPTED_HISTORY_LABELS = Object.values(ATTENDANCE_LABELS);
 
