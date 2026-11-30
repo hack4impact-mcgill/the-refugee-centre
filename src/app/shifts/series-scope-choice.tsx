@@ -17,7 +17,8 @@ export default function SeriesScopeChoice({
   title,
   confirmLabel,
   pendingLabel,
-  allowThis,
+  allowed,
+  note,
   pending,
   onConfirm,
   onCancel,
@@ -25,28 +26,28 @@ export default function SeriesScopeChoice({
   title: string;
   confirmLabel: string;
   pendingLabel: string;
-  /** False when only whole-series options make sense (changing the rule) */
-  allowThis: boolean;
+  /** The scopes that can be picked; the others are shown disabled */
+  allowed: SeriesScope[];
+  /** Why some scopes aren't offered */
+  note: string | null;
   pending: boolean;
   onConfirm: (scope: SeriesScope) => void;
   onCancel: () => void;
 }) {
-  const [scope, setScope] = useState<SeriesScope>(
-    allowThis ? "this" : "following",
-  );
+  const [scope, setScope] = useState<SeriesScope | null>(allowed[0] ?? null);
 
   return (
     <form
       className="flex flex-col gap-3 p-4"
       onSubmit={(event) => {
         event.preventDefault();
-        onConfirm(scope);
+        if (scope) onConfirm(scope);
       }}
     >
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-subtitle1 text-navy-900">{title}</legend>
         {SCOPES.map((option) => {
-          const disabled = option.scope === "this" && !allowThis;
+          const disabled = !allowed.includes(option.scope);
           return (
             <label
               key={option.scope}
@@ -68,11 +69,7 @@ export default function SeriesScopeChoice({
           );
         })}
       </fieldset>
-      {!allowThis && (
-        <p className="text-caption text-sandstone-700">
-          Changing how a shift repeats can&apos;t apply to one shift only.
-        </p>
-      )}
+      {note && <p className="text-caption text-sandstone-700">{note}</p>}
       <div className="flex items-center justify-end gap-2">
         <button
           type="button"
@@ -84,8 +81,8 @@ export default function SeriesScopeChoice({
         <button
           type="submit"
           autoFocus
-          disabled={pending}
-          className="h-8 cursor-pointer rounded-lg bg-navy-900 px-3 text-body2 text-white transition-colors hover:bg-navy-800 disabled:cursor-wait disabled:opacity-70"
+          disabled={pending || !scope}
+          className="h-8 cursor-pointer rounded-lg bg-navy-900 px-3 text-body2 text-white transition-colors hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {pending ? pendingLabel : confirmLabel}
         </button>

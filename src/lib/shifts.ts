@@ -1,7 +1,7 @@
 import type { EventInput } from "@fullcalendar/react";
 import type { Language, ShiftLocation } from "@/generated/prisma/enums";
-import { defaultEndDate, type RepeatRule } from "@/lib/recurrence";
-import type { ShiftInput, ShiftRecord } from "@/lib/schemas/shift";
+import { defaultEndDate, plainDateOf, type RepeatRule } from "@/lib/recurrence";
+import type { SeriesScope, ShiftInput, ShiftRecord } from "@/lib/schemas/shift";
 
 /** The rule of the series a shift belongs to, as saved */
 export type SavedRecurrence = RepeatRule & { id: string };
@@ -35,6 +35,8 @@ export type ShiftDraft = ShiftDetails & {
   revert: (() => void) | null;
   /** How the shift should repeat, as edited in the popup (null: it doesn't) */
   repeat: RepeatRule | null;
+  /** When the shift starts as saved, before any drag (null for a new shift) */
+  savedStart: Date | null;
 };
 
 export function inputOf(draft: ShiftDraft): ShiftInput {
@@ -125,6 +127,61 @@ export function sameRule(a: RepeatRule | null, b: RepeatRule | null) {
 /** Whether the popup changed how the shift repeats */
 export function repeatChanged(draft: ShiftDraft) {
   return !sameRule(draft.repeat, repeatOf(draft.recurrence));
+}
+
+/**
+ * Whether the popup changed the repeat pattern itself (how often, which
+ * weekdays, or stopping it), rather than only when the series ends.
+ */
+export function patternChanged(draft: ShiftDraft) {
+  const saved = repeatOf(draft.recurrence);
+  const next = draft.repeat;
+  if (!saved || !next) return saved !== next;
+  return !sameRule({ ...next, endDate: saved.endDate }, saved);
+}
+
+/** Whether the shift was moved to another day (not just another time) */
+export function dateChanged(draft: ShiftDraft) {
+  return (
+    draft.savedStart !== null &&
+    !plainDateOf(draft.start).equals(plainDateOf(draft.savedStart))
+  );
+}
+
+/**
+ * Which shifts of its series an edit of a series shift may apply to, and why
+ * the others aren't offered. Mirrors the checks in `updateShift`.
+ */
+export function editScopes(draft: ShiftDraft): {
+  allowed: SeriesScope[];
+  note: string | null;
+} {
+  const moved = dateChanged(draft);
+  if (repeatChanged(draft)) {
+    if (moved) {
+      return {
+        allowed: [],
+        note: "Moving a shift to another day and changing how it repeats have to be saved separately.",
+      };
+    }
+    if (patternChanged(draft)) {
+      return {
+        allowed: ["following"],
+        note: "A new repeat rule applies from this shift on.",
+      };
+    }
+    return {
+      allowed: ["following", "all"],
+      note: "A new end date can't apply to one shift only.",
+    };
+  }
+  if (moved) {
+    return {
+      allowed: ["this"],
+      note: "Moving a shift to another day only applies to this shift.",
+    };
+  }
+  return { allowed: ["this", "following", "all"], note: null };
 }
 
 const WEEKDAYS = [

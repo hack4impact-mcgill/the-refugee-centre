@@ -19,9 +19,9 @@ import NumberStepper from "@/components/number-stepper";
 import { ShiftLocation } from "@/generated/prisma/enums";
 import { MAX_VOLUNTEERS_NEEDED, type SeriesScope } from "@/lib/schemas/shift";
 import {
+  editScopes,
   formatDateLine,
   formatTimeLine,
-  repeatChanged,
   shiftEventClass,
   type ShiftDraft,
 } from "@/lib/shifts";
@@ -29,6 +29,9 @@ import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
 
 const POPUP_GAP = 8;
+
+/** Deleting can always apply to any of a series' shifts */
+const ALL_SCOPES: SeriesScope[] = ["this", "following", "all"];
 
 /** Keeps a popup coordinate at least POPUP_GAP inside the viewport. */
 function clampToViewport(value: number, max: number) {
@@ -171,7 +174,9 @@ export default function ShiftPopup({
             }
             confirmLabel={confirming === "save" ? "Save" : "Delete"}
             pendingLabel={confirming === "save" ? "Saving…" : "Deleting…"}
-            allowThis={confirming === "delete" || !repeatChanged(draft)}
+            {...(confirming === "save"
+              ? editScopes(draft)
+              : { allowed: ALL_SCOPES, note: null })}
             pending={pending !== null}
             onConfirm={confirming === "save" ? onSave : onDelete}
             onCancel={() => setConfirming(null)}

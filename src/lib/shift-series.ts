@@ -251,10 +251,10 @@ async function changeEndDate(
 
 /**
  * Changes how `current` repeats: starts a series from a one-off shift, or
- * changes the rule from this shift on ("following") or from the first shift
- * ("all"). A new end date only adds or removes shifts at the end (see
- * `changeEndDate`). Otherwise, "following" from a later shift splits it into
- * a new series.
+ * changes the rule from this shift on ("following"). A new end date only adds
+ * or removes shifts at the end (see `changeEndDate`), and is the only rule
+ * change "all" accepts (see `scopeProblem`). Otherwise, "following" from a
+ * later shift splits it into a new series.
  *
  * Shifts already on one of the new rule's dates are kept and edited in place
  * (see `applyEdit`), so they keep their ids. Shifts on dates the rule no
@@ -279,6 +279,7 @@ async function changeRule(
     return shift.id;
   }
 
+  // Already refused by `scopeProblem`; narrows `scope` for TypeScript.
   if (scope === "this") {
     throw new SeriesError(
       "Changing how shifts repeat applies to this and following shifts, or all of them.",
@@ -383,6 +384,39 @@ async function changeRule(
 }
 
 /**
+ * Why an edit of a shift in `series` can't apply to `scope`, or null if it
+ * can. The popup only offers the scopes allowed here (see `editScopes`).
+ */
+function scopeProblem(
+  current: Shift,
+  series: RecurringShift,
+  fields: ShiftFields,
+  scope: SeriesScope,
+  rule: Recurrence | null | undefined,
+) {
+  if (scope === "this") {
+    return rule === undefined
+      ? null
+      : "Changing how shifts repeat applies to this and following shifts, or all of them.";
+  }
+  // Each shift keeps its own date, so moving one to another day can't be
+  // copied to the others.
+  if (!plainDateOf(fields.startTime).equals(plainDateOf(current.startTime))) {
+    return "Moving a shift to another day only applies to that shift.";
+  }
+  // A new pattern (or none) from a shift in the middle of the series would
+  // otherwise restart the series from its first shift.
+  if (
+    scope === "all" &&
+    rule !== undefined &&
+    (rule === null || !sameRepeat(series, rule))
+  ) {
+    return "A new repeat rule applies to this and following shifts only.";
+  }
+  return null;
+}
+
+/**
  * Edits a shift, and the other shifts in `scope` when it's part of a series.
  * `rule` is undefined when the repeat rule didn't change. Returns null when
  * the shift doesn't exist.
@@ -399,6 +433,17 @@ export function updateShift(
       include: shiftInclude,
     });
     if (!current) return null;
+
+    if (current.recurrence) {
+      const problem = scopeProblem(
+        current,
+        current.recurrence,
+        fields,
+        scope,
+        rule,
+      );
+      if (problem) throw new SeriesError(problem);
+    }
 
     let resultId = id;
     if (rule !== undefined) {

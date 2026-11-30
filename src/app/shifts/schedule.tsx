@@ -186,6 +186,7 @@ export default function Schedule() {
       isNew: true,
       revert: null,
       repeat: null,
+      savedStart: null,
     });
     info.view.calendar.unselect();
   }
@@ -205,6 +206,7 @@ export default function Schedule() {
       isNew: false,
       revert: null,
       repeat: repeatOf(details.recurrence),
+      savedStart: start,
     });
   }
 
@@ -229,8 +231,15 @@ export default function Schedule() {
         isNew,
         revert: isNew ? null : (sameShift && current.revert) || info.revert,
         repeat: sameShift ? current.repeat : repeatOf(details.recurrence),
+        savedStart: isNew ? null : savedStartOf(event.id),
       };
     });
+  }
+
+  /** When a shift starts as last loaded from the API (before any drag) */
+  function savedStartOf(id: string) {
+    const saved = shifts.find((shift) => shift.id === id);
+    return saved ? new Date(saved.start) : null;
   }
 
   function discardDraft() {
