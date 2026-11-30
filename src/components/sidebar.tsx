@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BsPersonFill } from "react-icons/bs";
 import {
+  FaBriefcase,
   FaCalendarAlt,
   FaHistory,
   FaSignOutAlt,
@@ -17,6 +18,7 @@ import { signOut } from "@/lib/supabase/auth";
 const navItems = [
   { href: "/shifts", label: "Calendar", Icon: FaCalendarAlt },
   { href: "/volunteers", label: "Volunteers", Icon: BsPersonFill },
+  { href: "/positions", label: "Positions", Icon: FaBriefcase },
   { href: "/history", label: "History", Icon: FaHistory },
   { href: "/admins", label: "Invite admin", Icon: FaUserShield },
 ];
