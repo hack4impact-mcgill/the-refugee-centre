@@ -18,21 +18,29 @@ import interactionPlugin from "@fullcalendar/react/interaction";
 import { BsChevronLeft, BsChevronRight } from "react-icons/bs";
 import { FaPaperPlane } from "react-icons/fa";
 
-import type { DeleteConfirmationRequired } from "@/app/api/shifts/[id]/route";
+import type { ConfirmationRequired } from "@/app/api/shifts/[id]/route";
 import ConfirmDialog from "@/components/confirm-dialog";
 import { toast } from "@/components/toast";
 import {
   EMPTY_SHIFT_DETAILS,
+  describeRepeat,
   detailsFromEvent,
   detailsOf,
   eventOf,
   inputOf,
+  repeatChanged,
+  repeatOf,
   shiftEventClass,
   summarizeShift,
   type ShiftDraft,
   type ShiftEvent,
 } from "@/lib/shifts";
-import type { ShiftInput, ShiftRecord } from "@/lib/schemas/shift";
+import type {
+  RecurrenceInput,
+  SeriesScope,
+  ShiftInput,
+  ShiftRecord,
+} from "@/lib/schemas/shift";
 import ShiftPopup from "./shift-popup";
 
 import "@fullcalendar/react/skeleton.css";
@@ -63,33 +71,113 @@ const FullCalendar = dynamic(() => import("@fullcalendar/react"), {
   ssr: false,
 });
 
-async function saveShift(input: ShiftInput, id?: string) {
+/**
+ * For a shift in a series, `scope` is which of its shifts the edit applies
+ * to. `recurrence` is only sent when the repeat rule changed (null: stop
+ * repeating).
+ */
+type SeriesChange = {
+  scope?: SeriesScope;
+  recurrence?: RecurrenceInput | null;
+  /** Save even if it removes shifts volunteers were offered */
+  confirm?: boolean;
+};
+
+/**
+ * The server wants a second confirmation first: the change removes shifts
+ * that were offered to `affectedVolunteers` volunteers.
+ */
+class ConfirmationNeeded extends Error {
+  constructor(readonly affectedVolunteers: number) {
+    super("The change needs confirming");
+  }
+}
+
+async function saveShift(
+  input: ShiftInput,
+  id?: string,
+  change?: SeriesChange,
+) {
   const response = await fetch(id ? `/api/shifts/${id}` : "/api/shifts", {
     method: id ? "PATCH" : "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
+    body: JSON.stringify({ ...input, ...change }),
   });
+  if (response.status === 409) {
+    const body: ConfirmationRequired = await response.json();
+    throw new ConfirmationNeeded(body.affectedVolunteers);
+  }
   if (!response.ok) throw new Error(await response.text());
   return eventOf(await response.json());
 }
 
 /**
- * Returns the number of volunteers affected when the server wants a second
- * confirmation (the shift has started and volunteers responded), else null.
+ * Deletes a shift, or for a shift in a series the ones `scope` picks. Returns
+ * the number of volunteers affected when the server wants a second
+ * confirmation (some of those shifts have started and were offered to
+ * volunteers), else null.
  */
-async function removeShift(id: string, { confirm = false } = {}) {
-  const response = await fetch(
-    `/api/shifts/${id}${confirm ? "?confirm=true" : ""}`,
-    { method: "DELETE" },
-  );
+async function removeShift(
+  id: string,
+  {
+    scope = "this",
+    confirm = false,
+  }: { scope?: SeriesScope; confirm?: boolean } = {},
+) {
+  const params = new URLSearchParams({ scope });
+  if (confirm) params.set("confirm", "true");
+  const response = await fetch(`/api/shifts/${id}?${params}`, {
+    method: "DELETE",
+  });
   if (response.status === 409) {
-    const body: DeleteConfirmationRequired = await response.json();
+    const body: ConfirmationRequired = await response.json();
     return body.affectedVolunteers;
   }
   if (!response.ok && response.status !== 404) {
     throw new Error(await response.text());
   }
   return null;
+}
+
+/** The confirmation dialog's text, for saving or deleting shifts that were offered */
+function confirmationText({
+  action,
+  affectedVolunteers,
+  scope,
+}: {
+  action: "save" | "delete";
+  affectedVolunteers: number;
+  scope: SeriesScope;
+}) {
+  const who =
+    affectedVolunteers === 1
+      ? "1 volunteer was"
+      : `${affectedVolunteers} volunteers were`;
+
+  if (action === "save") {
+    return {
+      title: "Remove offered shifts?",
+      message: `This change removes shifts that ${who} offered. Their offers go too, along with the shift history of any of these shifts that has started. This can't be undone.`,
+      confirmLabel: "Yes, save changes",
+      pendingLabel: "Saving…",
+    };
+  }
+
+  // Deleting more than the open shift (the series' following or all shifts)
+  if (scope !== "this") {
+    return {
+      title: "Delete shifts that have started?",
+      message: `Some of these shifts have already started, and ${who} offered them. Deleting removes them from their shift history and counts. This can't be undone.`,
+      confirmLabel: "Yes, delete shifts",
+      pendingLabel: "Deleting…",
+    };
+  }
+  return {
+    title: "Delete a past shift?",
+    message: `This shift has already started, and ${who} offered it. Deleting removes it from their shift history and counts. This can't be undone.`,
+    confirmLabel: "Yes, delete shift",
+    pendingLabel: "Deleting…",
+  };
 }
 
 // View docs for FullCalendar callback functions: https://fullcalendar.io/docs/event-dragging-resizing
@@ -101,13 +189,18 @@ export default function Schedule() {
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
   const [pending, setPending] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Set when deleting the open shift needs a second confirmation.
-  const [confirmingDelete, setConfirmingDelete] = useState<{
+  // Set when saving or deleting the open shift needs a second confirmation
+  // (it would remove shifts volunteers were offered).
+  const [confirming, setConfirming] = useState<{
+    action: "save" | "delete";
     affectedVolunteers: number;
+    scope: SeriesScope;
   } | null>(null);
   const loadController = useRef<AbortController | null>(null);
+  const loadedRange = useRef<DatesSetInfo | null>(null);
 
   async function loadShifts(info: DatesSetInfo) {
+    loadedRange.current = info;
     loadController.current?.abort();
     const controller = new AbortController();
     loadController.current = controller;
@@ -129,6 +222,11 @@ export default function Schedule() {
       console.error(err);
       setError("Couldn't load shifts.");
     }
+  }
+
+  /** Reloads the shown dates, after a change to more than one shift */
+  async function reloadShifts() {
+    if (loadedRange.current) await loadShifts(loadedRange.current);
   }
 
   // A brand new shift isn't in `shifts` yet, so it is appended here from the
@@ -170,6 +268,8 @@ export default function Schedule() {
       allDay: info.allDay,
       isNew: true,
       revert: null,
+      repeat: null,
+      savedStart: null,
     });
     info.view.calendar.unselect();
   }
@@ -177,9 +277,10 @@ export default function Schedule() {
   function handleShiftClick(info: EventClickInfo) {
     const { event } = info;
     const start = event.start ?? new Date();
+    const details = detailsFromEvent(event.extendedProps);
 
     setDraft({
-      ...detailsFromEvent(event.extendedProps),
+      ...details,
       id: event.id,
       title: event.title,
       start,
@@ -187,6 +288,8 @@ export default function Schedule() {
       allDay: event.allDay,
       isNew: false,
       revert: null,
+      repeat: repeatOf(details.recurrence),
+      savedStart: start,
     });
   }
 
@@ -197,11 +300,12 @@ export default function Schedule() {
     setDraft((current) => {
       const sameShift = current?.id === event.id;
       const isNew = sameShift && current.isNew;
+      const details = sameShift
+        ? detailsOf(current)
+        : detailsFromEvent(event.extendedProps);
 
       return {
-        ...(sameShift
-          ? detailsOf(current)
-          : detailsFromEvent(event.extendedProps)),
+        ...details,
         id: event.id,
         title: event.title,
         start,
@@ -209,14 +313,22 @@ export default function Schedule() {
         allDay: event.allDay,
         isNew,
         revert: isNew ? null : (sameShift && current.revert) || info.revert,
+        repeat: sameShift ? current.repeat : repeatOf(details.recurrence),
+        savedStart: isNew ? null : savedStartOf(event.id),
       };
     });
+  }
+
+  /** When a shift starts as last loaded from the API (before any drag) */
+  function savedStartOf(id: string) {
+    const saved = shifts.find((shift) => shift.id === id);
+    return saved ? new Date(saved.start) : null;
   }
 
   function discardDraft() {
     draft?.revert?.();
     setDraft(null);
-    setConfirmingDelete(null);
+    setConfirming(null);
   }
 
   function addShift(shift: ShiftEvent) {
@@ -233,22 +345,47 @@ export default function Schedule() {
     setShifts((current) => current.filter((shift) => shift.id !== id));
   }
 
-  async function saveDraft() {
+  async function saveDraft(
+    scope: SeriesScope = "this",
+    { confirm = false } = {},
+  ) {
     if (!draft || pending) return;
     setPending("save");
+    const ruleChanged = repeatChanged(draft);
+    const recurrence = ruleChanged ? draft.repeat : undefined;
     try {
       const saved = await saveShift(
         inputOf(draft),
         draft.isNew ? undefined : draft.id,
+        draft.isNew
+          ? { recurrence: recurrence ?? undefined }
+          : { scope, recurrence, confirm },
       );
+      setConfirming(null);
       setDraft(null);
       setError(null);
 
-      if (draft.isNew) {
+      if (draft.isNew && draft.repeat) {
+        await reloadShifts();
+        toast.success("Repeating shift created", {
+          description: `${summarizeShift(saved)} · ${describeRepeat(draft.repeat, draft.start)}`,
+        });
+      } else if (draft.isNew) {
         addShift(saved);
         toast.success("Shift created", {
           description: summarizeShift(saved),
         });
+      } else if (ruleChanged || (draft.recurrence && scope !== "this")) {
+        // Several shifts changed, some added or removed: reload them all.
+        await reloadShifts();
+        toast.success(
+          scope === "all"
+            ? "All shifts in the series updated"
+            : scope === "following"
+              ? "This and following shifts updated"
+              : "Shift updated",
+          { description: summarizeShift(saved) },
+        );
       } else {
         replaceShift(saved);
         toast.success("Shift updated", {
@@ -256,34 +393,61 @@ export default function Schedule() {
         });
       }
     } catch (err) {
+      if (err instanceof ConfirmationNeeded) {
+        setConfirming({
+          action: "save",
+          affectedVolunteers: err.affectedVolunteers,
+          scope,
+        });
+        return;
+      }
       console.error(err);
+      setConfirming(null);
       setError("Couldn't save the shift. Try again.");
     } finally {
       setPending(null);
     }
   }
 
-  async function deleteDraft({ confirm = false } = {}) {
+  async function deleteDraft({
+    scope = "this",
+    confirm = false,
+  }: { scope?: SeriesScope; confirm?: boolean } = {}) {
     if (!draft || draft.isNew || pending) return;
     setPending("delete");
     const deleted = shifts.find((shift) => shift.id === draft.id);
     try {
-      const affected = await removeShift(draft.id, { confirm });
+      const affected = await removeShift(draft.id, { scope, confirm });
       if (affected !== null) {
-        setConfirmingDelete({ affectedVolunteers: affected });
+        setConfirming({
+          action: "delete",
+          affectedVolunteers: affected,
+          scope,
+        });
         return;
       }
-      setConfirmingDelete(null);
-      dropShift(draft.id);
+      setConfirming(null);
       setDraft(null);
       setError(null);
 
+      if (draft.recurrence && scope !== "this") {
+        await reloadShifts();
+        toast.success(
+          scope === "all"
+            ? "All shifts in the series deleted"
+            : "This and following shifts deleted",
+          { description: deleted && summarizeShift(deleted) },
+        );
+        return;
+      }
+
+      dropShift(draft.id);
       toast.success("Shift deleted", {
         description: deleted && summarizeShift(deleted),
       });
     } catch (err) {
       console.error(err);
-      setConfirmingDelete(null);
+      setConfirming(null);
       setError("Couldn't delete the shift. Try again.");
     } finally {
       setPending(null);
@@ -429,27 +593,26 @@ export default function Schedule() {
           }
           pending={pending}
           onSave={saveDraft}
-          onDelete={() => deleteDraft()}
+          onDelete={(scope) => deleteDraft({ scope })}
           onDiscard={discardDraft}
-          suspended={confirmingDelete !== null}
+          suspended={confirming !== null}
         />
       )}
 
-      <ConfirmDialog
-        isOpen={confirmingDelete !== null}
-        variant="danger"
-        title="Delete a past shift?"
-        message={`This shift has already started, and ${
-          confirmingDelete?.affectedVolunteers === 1
-            ? "1 volunteer"
-            : `${confirmingDelete?.affectedVolunteers} volunteers`
-        } ${confirmingDelete?.affectedVolunteers === 1 ? "was" : "were"} offered it. Deleting it removes it from their shift history and counts. This can't be undone.`}
-        confirmLabel="Yes, delete shift"
-        pendingLabel="Deleting…"
-        pending={pending === "delete"}
-        onConfirm={() => deleteDraft({ confirm: true })}
-        onCancel={() => setConfirmingDelete(null)}
-      />
+      {confirming && (
+        <ConfirmDialog
+          isOpen
+          variant="danger"
+          {...confirmationText(confirming)}
+          pending={pending !== null}
+          onConfirm={() => {
+            const { action, scope } = confirming;
+            if (action === "save") saveDraft(scope, { confirm: true });
+            else deleteDraft({ scope, confirm: true });
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
     </>
   );
 }
