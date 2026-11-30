@@ -50,7 +50,12 @@ type ShiftCountsOf = (volunteerId: string) => ShiftCounts;
  * Counts each volunteer's shift offers over all time: accepted shifts they
  * attended or didn't show up to (the numbers the ranking's filters and score
  * use), and offers they didn't accept, as the shift history page groups them.
- * Offers still awaiting a reply for shifts that haven't started aren't counted.
+ *
+ * The counts measure reliability, not activity, so some offers on purpose fall
+ * in none of them: excused and Not Marked shifts, accepted shifts that haven't
+ * started, and offers still awaiting a reply for shifts that haven't started.
+ * A volunteer whose offers are all of those shows 0 / 0 / 0, though their shift
+ * history page lists every offer.
  */
 async function countShifts(
   where: Prisma.ShiftAssignmentWhereInput = {},
