@@ -160,7 +160,10 @@ async function applyEdit(
   }
 }
 
-/** Applies an edit of `current` to the other shifts in `scope` too */
+/**
+ * Applies an edit of `current` to the other shifts in `scope` too. Returns
+ * `current` as edited.
+ */
 async function updateSeries(
   tx: Tx,
   current: Shift,
@@ -182,7 +185,7 @@ async function updateSeries(
     fields,
     others.map((shift) => shift.id),
   );
-  await tx.shift.update({ where: { id: current.id }, data: fields });
+  return tx.shift.update({ where: { id: current.id }, data: fields });
 }
 
 /** Whether `rule` repeats the same way as `series`, ignoring the end date */
@@ -199,19 +202,20 @@ function sameRepeat(series: RecurringShift, rule: Recurrence) {
 /**
  * Moves a series' end date without touching the shifts before it: an earlier
  * date deletes the shifts after it, a later one adds shifts for the rule's
- * dates after the old end date, copied from the series' last shift.
+ * dates after the old end date. The new shifts are copies of `edited`, the
+ * shift the change was made from (with its edit applied), so they look like
+ * the shift the user had open rather than whichever shift happens to be last.
  */
 async function changeEndDate(
   tx: Tx,
   series: RecurringShift,
-  current: Shift,
-  fields: ShiftFields,
+  edited: Shift,
   endDate: string,
 ) {
   const start = fromDbDate(series.startDate);
   const problem =
     endDateProblem(start, endDate) ??
-    endDateProblem(plainDateOf(fields.startTime), endDate);
+    endDateProblem(plainDateOf(edited.startTime), endDate);
   if (problem) throw new SeriesError(problem);
 
   const oldEnd = fromDbDate(series.endDate);
@@ -225,22 +229,18 @@ async function changeEndDate(
     await tx.shift.deleteMany({
       where: {
         recurrenceId: series.id,
-        id: { not: current.id },
+        id: { not: edited.id },
         startTime: { gte: dayAfter(newEnd) },
       },
     });
   } else if (Temporal.PlainDate.compare(newEnd, oldEnd) > 0) {
-    const last = await tx.shift.findFirstOrThrow({
-      where: { recurrenceId: series.id },
-      orderBy: { startTime: "desc" },
-    });
     const dates = seriesDates(start, {
       frequency: series.frequency,
       interval: series.interval,
       byWeekday: series.byWeekday,
       endDate,
     }).filter((date) => Temporal.PlainDate.compare(date, oldEnd) > 0);
-    await copyShift(tx, last, dates, series.id);
+    await copyShift(tx, edited, dates, series.id);
   }
 
   await tx.recurringShift.update({
@@ -289,8 +289,8 @@ async function changeRule(
   // Only the end date changed: the existing shifts stay as they are (apart
   // from the edit), and shifts are only added or removed at the end.
   if (rule && sameRepeat(series, rule)) {
-    await updateSeries(tx, current, series, fields, scope);
-    await changeEndDate(tx, series, current, fields, rule.endDate);
+    const edited = await updateSeries(tx, current, series, fields, scope);
+    await changeEndDate(tx, series, edited, rule.endDate);
     return current.id;
   }
 
@@ -309,9 +309,13 @@ async function changeRule(
     if (problem) throw new SeriesError(problem);
   }
 
-  // The shifts in scope, matched to the new rule's later dates by the date
-  // they're on (the earliest one, if several share a date).
-  const dates = rule ? seriesDates(anchorDate, rule).slice(1) : [];
+  // The shifts in scope, matched to the new rule's dates by the date they're
+  // on now. Every shift on one of those dates is kept, even when several
+  // share a date (e.g. one moved onto another's day with "this shift"), so
+  // only shifts on dates the rule drops are deleted.
+  const ruleDates = rule ? seriesDates(anchorDate, rule) : [];
+  const dates = ruleDates.slice(1);
+  const onRule = new Set(ruleDates.map((date) => date.toString()));
   const others = await tx.shift.findMany({
     where: {
       recurrenceId: series.id,
@@ -320,14 +324,14 @@ async function changeRule(
     },
     orderBy: { startTime: "asc" },
   });
-  const onDate = new Map<string, Shift>();
-  for (const shift of others) {
-    const date = plainDateOf(shift.startTime).toString();
-    if (!onDate.has(date)) onDate.set(date, shift);
-  }
-  const kept = dates.flatMap((date) => onDate.get(date.toString()) ?? []);
+  const kept = others.filter((shift) =>
+    onRule.has(plainDateOf(shift.startTime).toString()),
+  );
   const keptIds = new Set(kept.map((shift) => shift.id));
-  const missing = dates.filter((date) => !onDate.has(date.toString()));
+  const covered = new Set(
+    kept.map((shift) => plainDateOf(shift.startTime).toString()),
+  );
+  const missing = dates.filter((date) => !covered.has(date.toString()));
 
   await tx.shift.deleteMany({
     where: {
