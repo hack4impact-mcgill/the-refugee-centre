@@ -4,6 +4,7 @@ import { Temporal } from "temporal-polyfill";
 import { MAX_SERIES_YEARS, plainDateOf } from "@/lib/recurrence";
 import {
   describeRepeat,
+  repeatChanged,
   repeatChoices,
   sameRule,
   type ShiftDraft,
@@ -28,6 +29,10 @@ export default function RepeatPicker({
 
   const firstDate = plainDateOf(draft.start);
   const lastDate = firstDate.add({ years: MAX_SERIES_YEARS });
+  // The limits only apply to a rule being set here. A saved series' end date
+  // can fall outside them once this shift is dragged past it, and that
+  // mustn't block saving the move.
+  const limited = repeatChanged(draft);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -51,8 +56,8 @@ export default function RepeatPicker({
           <input
             type="date"
             value={repeat.endDate}
-            min={firstDate.toString()}
-            max={lastDate.toString()}
+            min={limited ? firstDate.toString() : undefined}
+            max={limited ? lastDate.toString() : undefined}
             required
             onChange={(event) => {
               const { value } = event.target;
