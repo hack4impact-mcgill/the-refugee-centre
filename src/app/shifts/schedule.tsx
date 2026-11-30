@@ -18,7 +18,7 @@ import interactionPlugin from "@fullcalendar/react/interaction";
 import { BsChevronLeft, BsChevronRight } from "react-icons/bs";
 import { FaPaperPlane } from "react-icons/fa";
 
-import type { DeleteConfirmationRequired } from "@/app/api/shifts/[id]/route";
+import type { ConfirmationRequired } from "@/app/api/shifts/[id]/route";
 import ConfirmDialog from "@/components/confirm-dialog";
 import { toast } from "@/components/toast";
 import {
@@ -79,7 +79,19 @@ const FullCalendar = dynamic(() => import("@fullcalendar/react"), {
 type SeriesChange = {
   scope?: SeriesScope;
   recurrence?: RecurrenceInput | null;
+  /** Save even if it removes shifts volunteers were offered */
+  confirm?: boolean;
 };
+
+/**
+ * The server wants a second confirmation first: the change removes shifts
+ * that were offered to `affectedVolunteers` volunteers.
+ */
+class ConfirmationNeeded extends Error {
+  constructor(readonly affectedVolunteers: number) {
+    super("The change needs confirming");
+  }
+}
 
 async function saveShift(
   input: ShiftInput,
@@ -91,6 +103,10 @@ async function saveShift(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...input, ...change }),
   });
+  if (response.status === 409) {
+    const body: ConfirmationRequired = await response.json();
+    throw new ConfirmationNeeded(body.affectedVolunteers);
+  }
   if (!response.ok) throw new Error(await response.text());
   return eventOf(await response.json());
 }
@@ -114,13 +130,54 @@ async function removeShift(
     method: "DELETE",
   });
   if (response.status === 409) {
-    const body: DeleteConfirmationRequired = await response.json();
+    const body: ConfirmationRequired = await response.json();
     return body.affectedVolunteers;
   }
   if (!response.ok && response.status !== 404) {
     throw new Error(await response.text());
   }
   return null;
+}
+
+/** The confirmation dialog's text, for saving or deleting shifts that were offered */
+function confirmationText({
+  action,
+  affectedVolunteers,
+  scope,
+}: {
+  action: "save" | "delete";
+  affectedVolunteers: number;
+  scope: SeriesScope;
+}) {
+  const who =
+    affectedVolunteers === 1
+      ? "1 volunteer was"
+      : `${affectedVolunteers} volunteers were`;
+
+  if (action === "save") {
+    return {
+      title: "Remove offered shifts?",
+      message: `This change removes shifts that ${who} offered. Their offers go too, along with the shift history of any of these shifts that has started. This can't be undone.`,
+      confirmLabel: "Yes, save changes",
+      pendingLabel: "Saving…",
+    };
+  }
+
+  // Deleting more than the open shift (the series' following or all shifts)
+  if (scope !== "this") {
+    return {
+      title: "Delete shifts that have started?",
+      message: `Some of these shifts have already started, and ${who} offered them. Deleting removes them from their shift history and counts. This can't be undone.`,
+      confirmLabel: "Yes, delete shifts",
+      pendingLabel: "Deleting…",
+    };
+  }
+  return {
+    title: "Delete a past shift?",
+    message: `This shift has already started, and ${who} offered it. Deleting removes it from their shift history and counts. This can't be undone.`,
+    confirmLabel: "Yes, delete shift",
+    pendingLabel: "Deleting…",
+  };
 }
 
 // View docs for FullCalendar callback functions: https://fullcalendar.io/docs/event-dragging-resizing
@@ -132,8 +189,10 @@ export default function Schedule() {
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
   const [pending, setPending] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Set when deleting the open shift needs a second confirmation.
-  const [confirmingDelete, setConfirmingDelete] = useState<{
+  // Set when saving or deleting the open shift needs a second confirmation
+  // (it would remove shifts volunteers were offered).
+  const [confirming, setConfirming] = useState<{
+    action: "save" | "delete";
     affectedVolunteers: number;
     scope: SeriesScope;
   } | null>(null);
@@ -266,14 +325,10 @@ export default function Schedule() {
     return saved ? new Date(saved.start) : null;
   }
 
-  // Deleting more than the open shift (the series' following or all shifts)
-  const deletingSeveral =
-    confirmingDelete !== null && confirmingDelete.scope !== "this";
-
   function discardDraft() {
     draft?.revert?.();
     setDraft(null);
-    setConfirmingDelete(null);
+    setConfirming(null);
   }
 
   function addShift(shift: ShiftEvent) {
@@ -290,7 +345,10 @@ export default function Schedule() {
     setShifts((current) => current.filter((shift) => shift.id !== id));
   }
 
-  async function saveDraft(scope: SeriesScope = "this") {
+  async function saveDraft(
+    scope: SeriesScope = "this",
+    { confirm = false } = {},
+  ) {
     if (!draft || pending) return;
     setPending("save");
     const ruleChanged = repeatChanged(draft);
@@ -301,8 +359,9 @@ export default function Schedule() {
         draft.isNew ? undefined : draft.id,
         draft.isNew
           ? { recurrence: recurrence ?? undefined }
-          : { scope, recurrence },
+          : { scope, recurrence, confirm },
       );
+      setConfirming(null);
       setDraft(null);
       setError(null);
 
@@ -334,7 +393,16 @@ export default function Schedule() {
         });
       }
     } catch (err) {
+      if (err instanceof ConfirmationNeeded) {
+        setConfirming({
+          action: "save",
+          affectedVolunteers: err.affectedVolunteers,
+          scope,
+        });
+        return;
+      }
       console.error(err);
+      setConfirming(null);
       setError("Couldn't save the shift. Try again.");
     } finally {
       setPending(null);
@@ -351,10 +419,14 @@ export default function Schedule() {
     try {
       const affected = await removeShift(draft.id, { scope, confirm });
       if (affected !== null) {
-        setConfirmingDelete({ affectedVolunteers: affected, scope });
+        setConfirming({
+          action: "delete",
+          affectedVolunteers: affected,
+          scope,
+        });
         return;
       }
-      setConfirmingDelete(null);
+      setConfirming(null);
       setDraft(null);
       setError(null);
 
@@ -375,7 +447,7 @@ export default function Schedule() {
       });
     } catch (err) {
       console.error(err);
-      setConfirmingDelete(null);
+      setConfirming(null);
       setError("Couldn't delete the shift. Try again.");
     } finally {
       setPending(null);
@@ -523,41 +595,24 @@ export default function Schedule() {
           onSave={saveDraft}
           onDelete={(scope) => deleteDraft({ scope })}
           onDiscard={discardDraft}
-          suspended={confirmingDelete !== null}
+          suspended={confirming !== null}
         />
       )}
 
-      <ConfirmDialog
-        isOpen={confirmingDelete !== null}
-        variant="danger"
-        title={
-          deletingSeveral
-            ? "Delete shifts that have started?"
-            : "Delete a past shift?"
-        }
-        message={`${
-          deletingSeveral
-            ? "Some of these shifts have already started"
-            : "This shift has already started"
-        }, and ${
-          confirmingDelete?.affectedVolunteers === 1
-            ? "1 volunteer"
-            : `${confirmingDelete?.affectedVolunteers} volunteers`
-        } ${confirmingDelete?.affectedVolunteers === 1 ? "was" : "were"} offered ${
-          deletingSeveral ? "them" : "it"
-        }. Deleting removes ${
-          deletingSeveral ? "them" : "it"
-        } from their shift history and counts. This can't be undone.`}
-        confirmLabel={
-          deletingSeveral ? "Yes, delete shifts" : "Yes, delete shift"
-        }
-        pendingLabel="Deleting…"
-        pending={pending === "delete"}
-        onConfirm={() =>
-          deleteDraft({ scope: confirmingDelete?.scope, confirm: true })
-        }
-        onCancel={() => setConfirmingDelete(null)}
-      />
+      {confirming && (
+        <ConfirmDialog
+          isOpen
+          variant="danger"
+          {...confirmationText(confirming)}
+          pending={pending !== null}
+          onConfirm={() => {
+            const { action, scope } = confirming;
+            if (action === "save") saveDraft(scope, { confirm: true });
+            else deleteDraft({ scope, confirm: true });
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
     </>
   );
 }

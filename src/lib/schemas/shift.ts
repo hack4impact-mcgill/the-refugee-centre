@@ -91,6 +91,8 @@ export const updateShiftSchema = shiftFields
   .extend({
     scope: seriesScopeSchema.default("this"),
     recurrence: recurrenceInputSchema.nullable().optional(),
+    // Go ahead even if the change removes shifts volunteers were offered.
+    confirm: z.boolean().default(false),
   })
   .refine(endNotBeforeStart, endBeforeStartError)
   .transform(withLocationAddress);

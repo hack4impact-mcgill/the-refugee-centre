@@ -30,6 +30,43 @@ type Tx = Prisma.TransactionClient;
 /** A request that can't be applied, e.g. an end date too far out (a 400) */
 export class SeriesError extends Error {}
 
+/**
+ * An edit that would remove shifts volunteers were offered, sent without
+ * `confirmed`. Thrown inside the transaction, so nothing is saved.
+ */
+export class ConfirmationRequiredError extends Error {
+  constructor(readonly affectedVolunteers: number) {
+    super("This change removes shifts that were offered to volunteers.");
+  }
+}
+
+/** How many volunteers were offered any of the shifts `where` matches */
+async function offeredVolunteers(tx: Tx, where: Prisma.ShiftWhereInput) {
+  const offers = await tx.shiftAssignment.findMany({
+    where: { shift: where },
+    distinct: ["volunteerId"],
+    select: { volunteerId: true },
+  });
+  return offers.length;
+}
+
+/**
+ * Deletes the shifts `where` matches, with their offers, as a side effect of
+ * an edit. Unless `confirmed`, refuses when any of them was offered to
+ * someone, since the edit doesn't say those shifts are going away.
+ */
+async function removeShifts(
+  tx: Tx,
+  where: Prisma.ShiftWhereInput,
+  confirmed: boolean,
+) {
+  if (!confirmed) {
+    const affected = await offeredVolunteers(tx, where);
+    if (affected > 0) throw new ConfirmationRequiredError(affected);
+  }
+  await tx.shift.deleteMany({ where });
+}
+
 /** What the API returns for each shift */
 export const shiftInclude = {
   recurrence: true,
@@ -212,6 +249,7 @@ async function changeEndDate(
   series: RecurringShift,
   edited: Shift,
   endDate: string,
+  confirmed: boolean,
 ) {
   const start = fromDbDate(series.startDate);
   const problem =
@@ -227,13 +265,15 @@ async function changeEndDate(
     );
 
   if (Temporal.PlainDate.compare(newEnd, oldEnd) < 0) {
-    await tx.shift.deleteMany({
-      where: {
+    await removeShifts(
+      tx,
+      {
         recurrenceId: series.id,
         id: { not: edited.id },
         startTime: { gte: dayAfter(newEnd) },
       },
-    });
+      confirmed,
+    );
   } else if (Temporal.PlainDate.compare(newEnd, oldEnd) > 0) {
     const dates = seriesDates(start, {
       frequency: series.frequency,
@@ -269,6 +309,7 @@ async function changeRule(
   fields: ShiftFields,
   scope: SeriesScope,
   rule: Recurrence | null,
+  confirmed: boolean,
 ) {
   const series = current.recurrence;
   if (!series) {
@@ -291,7 +332,7 @@ async function changeRule(
   // from the edit), and shifts are only added or removed at the end.
   if (rule && sameRepeat(series, rule)) {
     const edited = await updateSeries(tx, current, series, fields, scope);
-    await changeEndDate(tx, series, edited, rule.endDate);
+    await changeEndDate(tx, series, edited, rule.endDate, confirmed);
     return current.id;
   }
 
@@ -334,11 +375,11 @@ async function changeRule(
   );
   const missing = dates.filter((date) => !covered.has(date.toString()));
 
-  await tx.shift.deleteMany({
-    where: {
-      id: { in: others.flatMap((s) => (keptIds.has(s.id) ? [] : [s.id])) },
-    },
-  });
+  await removeShifts(
+    tx,
+    { id: { in: others.flatMap((s) => (keptIds.has(s.id) ? [] : [s.id])) } },
+    confirmed,
+  );
   await applyEdit(tx, current, fields, [
     ...keptIds,
     ...(anchor.id === current.id ? [] : [anchor.id]),
@@ -424,13 +465,15 @@ function scopeProblem(
 /**
  * Edits a shift, and the other shifts in `scope` when it's part of a series.
  * `rule` is undefined when the repeat rule didn't change. Returns null when
- * the shift doesn't exist.
+ * the shift doesn't exist. Throws `ConfirmationRequiredError` when a rule
+ * change would remove shifts volunteers were offered, unless `confirmed`.
  */
 export function updateShift(
   id: string,
   fields: ShiftFields,
   scope: SeriesScope,
   rule: Recurrence | null | undefined,
+  { confirmed = false } = {},
 ) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.shift.findUnique({
@@ -452,7 +495,7 @@ export function updateShift(
 
     let resultId = id;
     if (rule !== undefined) {
-      resultId = await changeRule(tx, current, fields, scope, rule);
+      resultId = await changeRule(tx, current, fields, scope, rule, confirmed);
     } else if (current.recurrence && scope !== "this") {
       await updateSeries(tx, current, current.recurrence, fields, scope);
     } else {
@@ -501,18 +544,11 @@ export function deleteShift(
     if (!confirmed) {
       // Every offer of a started shift shows in shift history, whatever its
       // status, so they all count.
-      const offered = await tx.shiftAssignment.findMany({
-        where: {
-          shift: { AND: [inScope, { startTime: { lte: new Date() } }] },
-        },
-        distinct: ["volunteerId"],
-        select: { volunteerId: true },
+      const affectedVolunteers = await offeredVolunteers(tx, {
+        AND: [inScope, { startTime: { lte: new Date() } }],
       });
-      if (offered.length > 0) {
-        return {
-          status: "confirmation_required",
-          affectedVolunteers: offered.length,
-        };
+      if (affectedVolunteers > 0) {
+        return { status: "confirmation_required", affectedVolunteers };
       }
     }
 
