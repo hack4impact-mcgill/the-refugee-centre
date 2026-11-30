@@ -2,7 +2,10 @@
 
 import { useActionState, useEffect, useId } from "react";
 import { toast } from "@/components/toast";
-import type { PositionRecord } from "@/lib/schemas/position";
+import {
+  positionNameSchema,
+  type PositionRecord,
+} from "@/lib/schemas/position";
 import { savePosition, type PositionFormState } from "./actions";
 
 type PositionDialogProps = {
@@ -24,6 +27,16 @@ export default function PositionDialog({
     FormData
   >(
     async (prevState, formData) => {
+      const name = formData.get("name");
+      const { error } = positionNameSchema.safeParse(name);
+      if (error) {
+        return {
+          status: "error",
+          message: error.issues[0]?.message ?? "Enter a position name.",
+          name: typeof name === "string" ? name : "",
+        };
+      }
+
       const result = await savePosition(
         position?.id ?? null,
         prevState,

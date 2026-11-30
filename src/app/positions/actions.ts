@@ -53,7 +53,8 @@ export async function savePosition(
 
   try {
     // The unique index is case-sensitive, so "driver" next to "Driver" is
-    // caught here instead.
+    // caught here instead. This is an ILIKE, which is why the name schema
+    // bans %, _ and \.
     const clash = await prisma.position.findFirst({
       where: {
         name: { equals: name, mode: "insensitive" },

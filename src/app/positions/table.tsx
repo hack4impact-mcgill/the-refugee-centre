@@ -6,10 +6,13 @@ import DataTable, { type DataTableColumn } from "@/components/data-table";
 import TableToolbar, {
   toolbarPrimaryButtonClassName,
 } from "@/components/table-toolbar";
+import { RANKING_CONFIG } from "@/lib/ranking/config";
 import type { PositionRecord } from "@/lib/schemas/position";
 import PositionDialog from "./position-dialog";
 
-const dateFormat = new Intl.DateTimeFormat("en-CA", {
+// Rendered on the server and in the browser, so the time zone must be fixed.
+const dateFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: RANKING_CONFIG.timeZone,
   year: "numeric",
   month: "short",
   day: "numeric",
