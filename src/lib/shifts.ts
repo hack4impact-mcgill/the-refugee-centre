@@ -1,7 +1,12 @@
 import type { EventInput } from "@fullcalendar/react";
 import type { Language, ShiftLocation } from "@/generated/prisma/enums";
 import { defaultEndDate, plainDateOf, type RepeatRule } from "@/lib/recurrence";
-import type { SeriesScope, ShiftInput, ShiftRecord } from "@/lib/schemas/shift";
+import {
+  addressFor,
+  type SeriesScope,
+  type ShiftInput,
+  type ShiftRecord,
+} from "@/lib/schemas/shift";
 
 /** The rule of the series a shift belongs to, as saved */
 export type SavedRecurrence = RepeatRule & { id: string };
@@ -9,6 +14,10 @@ export type SavedRecurrence = RepeatRule & { id: string };
 /** Saved in extendedProps */
 export type ShiftDetails = {
   location: ShiftLocation;
+  /**
+   * The Offsite address the user typed. Kept while switching to TRC or Remote
+   * (which have no editable address) so switching back doesn't lose it.
+   */
   address: string;
   requiredLanguages: Language[];
   preferredLanguages: Language[];
@@ -42,7 +51,7 @@ export type ShiftDraft = ShiftDetails & {
 export function inputOf(draft: ShiftDraft): ShiftInput {
   return {
     location: draft.location,
-    address: draft.address,
+    address: addressFor(draft.location, draft.address) ?? "",
     requiredLanguages: draft.requiredLanguages,
     preferredLanguages: draft.preferredLanguages,
     volunteersNeeded: draft.volunteersNeeded,
@@ -66,7 +75,8 @@ export function eventOf(shift: ShiftRecord): ShiftEvent {
   const { recurrence } = shift;
   const details: ShiftDetails = {
     location: shift.location,
-    address: shift.address ?? "",
+    // TRC's address is fixed, so only an Offsite one is worth editing.
+    address: shift.location === "Offsite" ? (shift.address ?? "") : "",
     requiredLanguages: shift.requiredLanguages,
     preferredLanguages: shift.preferredLanguages,
     volunteersNeeded: shift.volunteersNeeded,
@@ -87,21 +97,6 @@ export function eventOf(shift: ShiftRecord): ShiftEvent {
     allDay: shift.allDay,
     className: shiftEventClass(shift.id),
     extendedProps: details,
-  };
-}
-
-export function inputOfEvent(event: ShiftEvent): ShiftInput {
-  const details = event.extendedProps;
-  return {
-    location: details.location,
-    address: details.address,
-    requiredLanguages: details.requiredLanguages,
-    preferredLanguages: details.preferredLanguages,
-    volunteersNeeded: details.volunteersNeeded,
-    title: event.title,
-    startTime: event.start,
-    endTime: event.end,
-    allDay: event.allDay,
   };
 }
 
@@ -320,12 +315,19 @@ export function formatDateLine(draft: ShiftDraft) {
   return `${shortDayFormat.format(draft.start)} – ${shortDayFormat.format(last)}`;
 }
 
+/**
+ * How many days an all-day range covers. Rounding absorbs daylight saving's
+ * 23 and 25 hour days.
+ */
+export function allDaySpanDays(start: Date, end: Date) {
+  return (
+    Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)) || 1
+  );
+}
+
 export function formatTimeLine(draft: ShiftDraft) {
   if (draft.allDay) {
-    const days =
-      Math.round(
-        (draft.end.getTime() - draft.start.getTime()) / (24 * 60 * 60 * 1000),
-      ) || 1;
+    const days = allDaySpanDays(draft.start, draft.end);
     return `All day · ${days} ${days === 1 ? "day" : "days"}`;
   }
 

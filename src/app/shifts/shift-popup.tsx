@@ -11,13 +11,19 @@ import {
   BsArrowRepeat,
   BsCalendarEvent,
   BsClock,
+  BsGeoAlt,
   BsTrash,
 } from "react-icons/bs";
+import { SiGooglemeet } from "react-icons/si";
 import Field, { fieldClassName } from "@/components/field";
-import LanguagePicker from "@/components/language-picker";
+import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
-import { ShiftLocation } from "@/generated/prisma/enums";
-import { MAX_VOLUNTEERS_NEEDED, type SeriesScope } from "@/lib/schemas/shift";
+import { Language, ShiftLocation } from "@/generated/prisma/enums";
+import {
+  MAX_VOLUNTEERS_NEEDED,
+  TRC_ADDRESS,
+  type SeriesScope,
+} from "@/lib/schemas/shift";
 import {
   editScopes,
   formatDateLine,
@@ -32,6 +38,10 @@ const POPUP_GAP = 8;
 
 /** Deleting can always apply to any of a series' shifts */
 const ALL_SCOPES: SeriesScope[] = ["this", "following", "all"];
+
+const LANGUAGE_OPTIONS = Object.values(Language)
+  .sort((a, b) => a.localeCompare(b))
+  .map((language) => ({ value: language, label: language }));
 
 /** Keeps a popup coordinate at least POPUP_GAP inside the viewport. */
 function clampToViewport(value: number, max: number) {
@@ -56,6 +66,11 @@ type ShiftPopupProps = {
   onSave: (scope: SeriesScope) => void;
   onDelete: (scope: SeriesScope) => void;
   onDiscard: () => void;
+  /**
+   * While true (e.g. a confirmation dialog is open over the popup), Escape and
+   * outside clicks don't discard the draft, so they reach the dialog instead.
+   */
+  suspended?: boolean;
 };
 
 export default function ShiftPopup({
@@ -65,6 +80,7 @@ export default function ShiftPopup({
   onSave,
   onDelete,
   onDiscard,
+  suspended = false,
 }: ShiftPopupProps) {
   const popupRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -137,6 +153,7 @@ export default function ShiftPopup({
 
   // Escape or a click anywhere else discards the draft, like Google Calendar.
   useEffect(() => {
+    if (suspended) return;
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") onDiscard();
     }
@@ -150,7 +167,7 @@ export default function ShiftPopup({
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("pointerdown", handlePointerDown);
     };
-  }, [onDiscard]);
+  }, [onDiscard, suspended]);
 
   const cardClassName =
     "flex min-h-0 flex-col rounded-lg border border-sandstone-400 bg-white shadow-[-4px_4px_10px_0_rgba(0,0,0,0.05)]";
@@ -305,20 +322,59 @@ export default function ShiftPopup({
                     </div>
                   </Field>
 
-                  <div className={fieldClassName}>
-                    <label className="sr-only" htmlFor="shift-address">
-                      Address
-                    </label>
-                    <input
-                      id="shift-address"
-                      value={draft.address}
-                      onChange={(event) =>
-                        onChange({ address: event.target.value })
-                      }
-                      placeholder="Enter address"
-                      className="min-w-0 flex-1 text-body1 outline-none placeholder:text-sandstone-500"
-                    />
-                  </div>
+                  {draft.location === ShiftLocation.Remote ? (
+                    // TODO: create a Google Meet link for the shift. Visual only for now.
+                    <button
+                      type="button"
+                      className={`${fieldClassName} cursor-pointer justify-start! text-left text-body1 text-navy-900 transition-colors hover:bg-sandstone-200`}
+                    >
+                      <SiGooglemeet
+                        aria-hidden
+                        className="size-4 shrink-0 text-sandstone-600"
+                      />
+                      Add Google Meet video conferencing
+                    </button>
+                  ) : (
+                    <div
+                      className={`${fieldClassName} ${
+                        draft.location === ShiftLocation.TRC
+                          ? "bg-sandstone-200!"
+                          : ""
+                      }`}
+                    >
+                      <BsGeoAlt
+                        aria-hidden
+                        className="size-4 shrink-0 text-sandstone-600"
+                      />
+                      {draft.location === ShiftLocation.TRC ? (
+                        // Fixed, so plain text rather than a read-only input. A
+                        // size down from the inputs keeps it on one line in the
+                        // popup.
+                        <p
+                          aria-label="Address"
+                          title="TRC shifts are always at this address"
+                          className="min-w-0 flex-1 truncate text-body2 text-sandstone-700"
+                        >
+                          {TRC_ADDRESS}
+                        </p>
+                      ) : (
+                        <>
+                          <label className="sr-only" htmlFor="shift-address">
+                            Address
+                          </label>
+                          <input
+                            id="shift-address"
+                            value={draft.address}
+                            onChange={(event) =>
+                              onChange({ address: event.target.value })
+                            }
+                            placeholder="Enter address"
+                            className="min-w-0 flex-1 text-body1 outline-none placeholder:text-sandstone-500"
+                          />
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
@@ -328,23 +384,37 @@ export default function ShiftPopup({
                 aria-labelledby="shift-tab-volunteers"
                 className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3"
               >
-                <LanguagePicker
-                  id="shift-required-languages"
+                <Field
                   label="Required languages"
-                  values={draft.requiredLanguages}
-                  onChange={(requiredLanguages) =>
-                    onChange({ requiredLanguages })
-                  }
-                />
+                  htmlFor="shift-required-languages"
+                >
+                  <MultiSelect
+                    id="shift-required-languages"
+                    label="Required languages"
+                    placeholder="Add a language"
+                    options={LANGUAGE_OPTIONS}
+                    values={draft.requiredLanguages}
+                    onChange={(requiredLanguages) =>
+                      onChange({ requiredLanguages })
+                    }
+                  />
+                </Field>
 
-                <LanguagePicker
-                  id="shift-preferred-languages"
+                <Field
                   label="Preferred languages"
-                  values={draft.preferredLanguages}
-                  onChange={(preferredLanguages) =>
-                    onChange({ preferredLanguages })
-                  }
-                />
+                  htmlFor="shift-preferred-languages"
+                >
+                  <MultiSelect
+                    id="shift-preferred-languages"
+                    label="Preferred languages"
+                    placeholder="Add a language"
+                    options={LANGUAGE_OPTIONS}
+                    values={draft.preferredLanguages}
+                    onChange={(preferredLanguages) =>
+                      onChange({ preferredLanguages })
+                    }
+                  />
+                </Field>
 
                 <Field
                   label="Preferred number of volunteers"

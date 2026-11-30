@@ -79,6 +79,7 @@ async function copyShift(
     data: dates.map((date) => ({
       ...fields,
       ...timesOnDate(fields, date),
+      positionId: template.positionId,
       recurrenceId,
     })),
   });
@@ -465,32 +466,64 @@ export function updateShift(
   });
 }
 
+export type DeleteResult =
+  | { status: "deleted" }
+  | { status: "not_found" }
+  /** Not deleted: some of the shifts have started and were offered to volunteers */
+  | { status: "confirmation_required"; affectedVolunteers: number };
+
 /**
  * Deletes a shift, and the other shifts in `scope` when it's part of a
- * series. Returns false when the shift doesn't exist.
+ * series, with their assignments. When any of those shifts has started and
+ * was offered to someone, deleting also removes it from their shift history
+ * and counts, so it only goes ahead with `confirmed`.
  */
-export function deleteShift(id: string, scope: SeriesScope) {
-  return prisma.$transaction(async (tx) => {
+export function deleteShift(
+  id: string,
+  scope: SeriesScope,
+  { confirmed = false } = {},
+) {
+  return prisma.$transaction(async (tx): Promise<DeleteResult> => {
     const current = await tx.shift.findUnique({
       where: { id },
       include: shiftInclude,
     });
-    if (!current) return false;
+    if (!current) return { status: "not_found" };
 
     const series = current.recurrence;
+    const inScope: Prisma.ShiftWhereInput =
+      !series || scope === "this"
+        ? { id }
+        : scope === "all"
+          ? { recurrenceId: series.id }
+          : { recurrenceId: series.id, startTime: { gte: current.startTime } };
+
+    if (!confirmed) {
+      // Every offer of a started shift shows in shift history, whatever its
+      // status, so they all count.
+      const offered = await tx.shiftAssignment.findMany({
+        where: {
+          shift: { AND: [inScope, { startTime: { lte: new Date() } }] },
+        },
+        distinct: ["volunteerId"],
+        select: { volunteerId: true },
+      });
+      if (offered.length > 0) {
+        return {
+          status: "confirmation_required",
+          affectedVolunteers: offered.length,
+        };
+      }
+    }
+
     if (!series || scope === "this") {
-      await tx.shift.deleteMany({ where: { id } });
+      await tx.shift.deleteMany({ where: inScope });
     } else if (scope === "all") {
       // Deletes every shift in it too (ON DELETE CASCADE).
       await tx.recurringShift.delete({ where: { id: series.id } });
-      return true;
+      return { status: "deleted" };
     } else {
-      await tx.shift.deleteMany({
-        where: {
-          recurrenceId: series.id,
-          startTime: { gte: current.startTime },
-        },
-      });
+      await tx.shift.deleteMany({ where: inScope });
       await tx.recurringShift.update({
         where: { id: series.id },
         data: { endDate: dayBefore(current) },
@@ -504,6 +537,6 @@ export function deleteShift(id: string, scope: SeriesScope) {
     ) {
       await tx.recurringShift.delete({ where: { id: series.id } });
     }
-    return true;
+    return { status: "deleted" };
   });
 }

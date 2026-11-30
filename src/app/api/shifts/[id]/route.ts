@@ -49,9 +49,21 @@ export async function PATCH(
   }
 }
 
+/** Body of the 409 DELETE returns when it needs `?confirm=true`. */
+export type DeleteConfirmationRequired = {
+  error: string;
+  code: "confirmation_required";
+  /** Volunteers the shifts were offered to, whatever their response. */
+  affectedVolunteers: number;
+};
+
 /**
- * Deletes a shift. For a shift in a series, `?scope=following` also deletes
- * the shifts after it, and `?scope=all` the whole series, past shifts included.
+ * Deletes a shift, with its assignments. For a shift in a series,
+ * `?scope=following` also deletes the shifts after it, and `?scope=all` the
+ * whole series, past shifts included. When any of the shifts deleted has
+ * started and was offered to anyone, it's only deleted with `?confirm=true`,
+ * since that also removes it from their shift history and counts; without it,
+ * responds 409 with a `DeleteConfirmationRequired` body.
  */
 export async function DELETE(
   request: NextRequest,
@@ -64,9 +76,8 @@ export async function DELETE(
     return Response.json(NOT_FOUND, { status: 404 });
   }
 
-  const scope = seriesScopeSchema.safeParse(
-    request.nextUrl.searchParams.get("scope") ?? "this",
-  );
+  const params = request.nextUrl.searchParams;
+  const scope = seriesScopeSchema.safeParse(params.get("scope") ?? "this");
   if (!scope.success) {
     return Response.json(
       { error: z.prettifyError(scope.error) },
@@ -74,8 +85,24 @@ export async function DELETE(
     );
   }
 
-  if (!(await deleteShift(id, scope.data))) {
+  const result = await deleteShift(id, scope.data, {
+    confirmed: params.get("confirm") === "true",
+  });
+  if (result.status === "not_found") {
     return Response.json(NOT_FOUND, { status: 404 });
+  }
+  if (result.status === "confirmation_required") {
+    return Response.json(
+      {
+        error:
+          scope.data === "this"
+            ? "This shift has started and was offered to volunteers."
+            : "Some of these shifts have started and were offered to volunteers.",
+        code: "confirmation_required",
+        affectedVolunteers: result.affectedVolunteers,
+      } satisfies DeleteConfirmationRequired,
+      { status: 409 },
+    );
   }
   return new Response(null, { status: 204 });
 }

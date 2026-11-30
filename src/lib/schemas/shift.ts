@@ -11,6 +11,19 @@ const isoDate = z.iso
   .datetime({ offset: true })
   .transform((value) => new Date(value));
 
+/** Shifts at TRC always take place here, so the address isn't editable. */
+export const TRC_ADDRESS = "2107 Rue Sainte-Catherine Ouest, Montréal, QC";
+
+/**
+ * The address stored for a shift: fixed at TRC, typed in for Offsite, and
+ * none for Remote (it has a video call instead).
+ */
+export function addressFor(location: ShiftLocation, address: string | null) {
+  if (location === ShiftLocation.TRC) return TRC_ADDRESS;
+  if (location === ShiftLocation.Remote) return null;
+  return address;
+}
+
 export const shiftIdSchema = z.uuid();
 
 /** The `?start=…&end=…` range GET /api/shifts filters by */
@@ -57,10 +70,18 @@ const endBeforeStartError = {
   path: ["endTime"],
 };
 
+/** Stores the address its location calls for (see `addressFor`) */
+function withLocationAddress<
+  T extends { location: ShiftLocation; address: string | null },
+>(shift: T): T {
+  return { ...shift, address: addressFor(shift.location, shift.address) };
+}
+
 /** The body POST /api/shifts accepts. Without `recurrence` it's a one-off shift. */
 export const createShiftSchema = shiftFields
   .extend({ recurrence: recurrenceInputSchema.optional() })
-  .refine(endNotBeforeStart, endBeforeStartError);
+  .refine(endNotBeforeStart, endBeforeStartError)
+  .transform(withLocationAddress);
 
 /**
  * The body PATCH /api/shifts/[id] accepts. `recurrence` is only sent when the
@@ -71,7 +92,8 @@ export const updateShiftSchema = shiftFields
     scope: seriesScopeSchema.default("this"),
     recurrence: recurrenceInputSchema.nullable().optional(),
   })
-  .refine(endNotBeforeStart, endBeforeStartError);
+  .refine(endNotBeforeStart, endBeforeStartError)
+  .transform(withLocationAddress);
 
 /** A shift's own columns, parsed */
 export type ShiftFields = z.output<typeof shiftFields>;
