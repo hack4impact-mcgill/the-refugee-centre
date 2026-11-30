@@ -54,14 +54,29 @@ export default function Sidebar({ email }: { email?: string }) {
       }`}
     >
       <div className="flex flex-col gap-10">
-        <Link href="/" aria-label="The Refugee Centre home" className="w-fit">
+        <Link
+          href="/"
+          aria-label="The Refugee Centre home"
+          className="flex w-fit items-center gap-3"
+        >
           <Image
             src="/trc-emblem.svg"
             alt=""
             width={37}
             height={32}
             priority
-            className="h-8 w-auto max-w-none"
+            className="h-8 w-auto max-w-none shrink-0"
+          />
+          <Image
+            src="/trc-wordmark.svg"
+            alt=""
+            width={1038}
+            height={194}
+            priority
+            aria-hidden
+            className={`h-8 w-auto max-w-none shrink-0 transition-opacity duration-200 ${
+              collapsed ? "opacity-0" : "opacity-100"
+            }`}
           />
         </Link>
         <nav aria-label="Main">
