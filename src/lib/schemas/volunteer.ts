@@ -112,8 +112,8 @@ export type VolunteerRecord = {
   /** Accepted shifts the volunteer didn't show up to, over all time. */
   noShows: number;
   /**
-   * Offers the volunteer didn't accept (pending, declined, expired, withdrawn
-   * or cancelled), over all time.
+   * Offers the volunteer didn't accept (declined, expired, withdrawn or
+   * cancelled, or left pending until the shift started), over all time.
    */
   notAcceptedShifts: number;
   /** Weekly windows; minutes are counted from midnight. */

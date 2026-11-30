@@ -50,13 +50,17 @@ type ShiftCountsOf = (volunteerId: string) => ShiftCounts;
  * Counts each volunteer's shift offers over all time: accepted shifts they
  * attended or didn't show up to (the numbers the ranking's filters and score
  * use), and offers they didn't accept, as the shift history page groups them.
+ * Offers still awaiting a reply for shifts that haven't started aren't counted.
  */
 async function countShifts(
   where: Prisma.ShiftAssignmentWhereInput = {},
 ): Promise<ShiftCountsOf> {
   const groups = await prisma.shiftAssignment.groupBy({
     by: ["volunteerId", "status", "attendance"],
-    where,
+    where: {
+      ...where,
+      NOT: { status: "PENDING", shift: { startTime: { gt: new Date() } } },
+    },
     _count: { _all: true },
   });
 
@@ -165,25 +169,37 @@ export type ShiftHistoryEntry = {
 };
 
 export type ShiftHistorySection = {
-  /** A History page status label, e.g. "Showed Up". */
+  /**
+   * "Accepted" or "Awaiting reply" for upcoming shifts, and a History page
+   * status label, e.g. "Showed Up", for the rest.
+   */
   label: string;
   shifts: ShiftHistoryEntry[];
 };
 
 export type VolunteerShiftHistory = {
   name: string;
-  /** Accepted shifts that haven't started, soonest first. */
-  upcoming: ShiftHistoryEntry[];
+  /** Shifts that haven't started, accepted or awaiting a reply. */
+  upcoming: ShiftHistorySection[];
   /** Accepted shifts that have started, by attendance. */
   accepted: ShiftHistorySection[];
   /** Offers the volunteer didn't accept, by how they ended. */
   notAccepted: ShiftHistorySection[];
 };
 
+/** The sections of the Upcoming group, by the offer's status. */
+const UPCOMING_LABELS = {
+  ACCEPTED: "Accepted",
+  PENDING: "Awaiting reply",
+} as const;
+
 /**
- * Every shift a volunteer was offered, in three groups, labelled as on the
- * History page. Empty sections are left out, and sections list the most recent
- * shift first. Returns null when there is no such volunteer. Redirects
+ * Every shift a volunteer was offered, in three groups. Shifts that haven't
+ * started are Upcoming while accepted or awaiting a reply; the rest are labelled
+ * as on the History page. A pending offer for a shift that has started counts
+ * as not accepted, since the shift went ahead without a reply. Empty sections
+ * are left out. Upcoming sections list the soonest shift first, and the rest the
+ * most recent first. Returns null when there is no such volunteer. Redirects
  * signed-out users to /login.
  */
 export async function getVolunteerShiftHistory(
@@ -218,7 +234,7 @@ export async function getVolunteerShiftHistory(
   if (!volunteer) return null;
 
   const now = new Date();
-  const upcoming: ShiftHistoryEntry[] = [];
+  const upcomingByLabel = new Map<string, ShiftHistoryEntry[]>();
   const byLabel = new Map<string, ShiftHistoryEntry[]>();
   for (const {
     status,
@@ -235,25 +251,37 @@ export async function getVolunteerShiftHistory(
       respondedAt,
       hours: attendedHours(shift, attendance),
     };
-    if (status === "ACCEPTED" && shift.startTime > now) {
-      upcoming.unshift(entry);
+    if (
+      (status === "ACCEPTED" || status === "PENDING") &&
+      shift.startTime > now
+    ) {
+      // Assignments come newest first, so unshifting puts the soonest first.
+      const label = UPCOMING_LABELS[status];
+      const shifts = upcomingByLabel.get(label) ?? [];
+      shifts.unshift(entry);
+      upcomingByLabel.set(label, shifts);
       continue;
     }
     const label = historyStatusLabel(status, attendance);
-    byLabel.set(label, [...(byLabel.get(label) ?? []), entry]);
+    const shifts = byLabel.get(label) ?? [];
+    shifts.push(entry);
+    byLabel.set(label, shifts);
   }
 
-  const sectionsFor = (labels: string[]) =>
+  const sectionsFor = (
+    sectionsByLabel: Map<string, ShiftHistoryEntry[]>,
+    labels: readonly string[],
+  ) =>
     labels.flatMap((label) => {
-      const shifts = byLabel.get(label);
+      const shifts = sectionsByLabel.get(label);
       return shifts ? [{ label, shifts }] : [];
     });
 
   return {
     name: volunteer.name,
-    upcoming,
-    accepted: sectionsFor(ACCEPTED_HISTORY_LABELS),
-    notAccepted: sectionsFor(NOT_ACCEPTED_HISTORY_LABELS),
+    upcoming: sectionsFor(upcomingByLabel, Object.values(UPCOMING_LABELS)),
+    accepted: sectionsFor(byLabel, ACCEPTED_HISTORY_LABELS),
+    notAccepted: sectionsFor(byLabel, NOT_ACCEPTED_HISTORY_LABELS),
   };
 }
 

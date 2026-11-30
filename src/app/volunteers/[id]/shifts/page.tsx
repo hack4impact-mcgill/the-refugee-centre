@@ -126,11 +126,11 @@ export default async function VolunteerShiftsPage({
         <HistoryGroup
           id="upcoming"
           title="Upcoming"
-          description="Accepted shifts that haven't started yet."
-          count={history.upcoming.length}
+          description="Shifts that haven't started yet, accepted or awaiting a reply."
+          count={countOf(history.upcoming)}
           empty="No upcoming shifts."
         >
-          <ShiftList shifts={history.upcoming} />
+          <StatusSections sections={history.upcoming} />
         </HistoryGroup>
 
         <HistoryGroup

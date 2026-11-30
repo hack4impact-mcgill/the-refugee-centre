@@ -50,14 +50,14 @@ export async function PATCH(
 export type DeleteConfirmationRequired = {
   error: string;
   code: "confirmation_required";
-  /** Volunteers who accepted or refused the shift. */
+  /** Volunteers the shift was offered to, whatever their response. */
   affectedVolunteers: number;
 };
 
 /**
- * Deletes a shift, with its assignments. A shift that has started and that
- * volunteers accepted or refused is only deleted with `?confirm=true`, since
- * that also removes it from their shift history and counts; without it,
+ * Deletes a shift, with its assignments. A shift that has started and was
+ * offered to anyone is only deleted with `?confirm=true`, since that also
+ * removes it from their shift history and counts; without it,
  * responds 409 with a `DeleteConfirmationRequired` body.
  */
 export async function DELETE(
@@ -75,13 +75,9 @@ export async function DELETE(
     where: { id },
     select: {
       startTime: true,
-      _count: {
-        select: {
-          assignments: {
-            where: { status: { in: ["ACCEPTED", "REJECTED"] } },
-          },
-        },
-      },
+      // Every offer of a started shift shows in shift history, whatever its
+      // status, so they all count.
+      _count: { select: { assignments: true } },
     },
   });
   if (!shift) return Response.json(NOT_FOUND, { status: 404 });
@@ -94,7 +90,7 @@ export async function DELETE(
   ) {
     return Response.json(
       {
-        error: "This shift has started and volunteers responded to it.",
+        error: "This shift has started and was offered to volunteers.",
         code: "confirmation_required",
         affectedVolunteers,
       } satisfies DeleteConfirmationRequired,
