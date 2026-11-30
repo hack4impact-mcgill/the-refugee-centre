@@ -77,7 +77,8 @@ FROM (VALUES
 JOIN positions p ON p.name = s.position_name;
 
 -- Expected counts in the volunteers table (approved = ACCEPTED, refused = REJECTED):
--- Amara 3/1, Diego 1/0, Layla 1/1, Olena 0/2, Wei 0/0 (expired + cancelled), Reza 1/0
+-- Amara 3/1, Diego 1/0, Layla 1/1, Olena 0/2, Wei 2/0 (plus expired + cancelled), Reza 1/0
+-- No-shows: Layla has 1 (below the limit), Wei has 2 (at the limit, so "No offers")
 INSERT INTO shift_assignments (volunteer_id, shift_id, status, attendance, sent_at, responded_at)
 SELECT a.volunteer_id::uuid, a.shift_id::uuid, a.status::assignment_status,
        a.attendance::attendance, sh.start_time - interval '3 days',
@@ -94,6 +95,8 @@ FROM (VALUES
   ('5eed0000-0000-4000-8000-000000000104', '5eed0000-0000-4000-8000-000000000205', 'REJECTED', 'UNMARKED'),
   ('5eed0000-0000-4000-8000-000000000105', '5eed0000-0000-4000-8000-000000000202', 'EXPIRED', 'UNMARKED'),
   ('5eed0000-0000-4000-8000-000000000105', '5eed0000-0000-4000-8000-000000000204', 'CANCELLED_BY_VOLUNTEER', 'UNMARKED'),
+  ('5eed0000-0000-4000-8000-000000000105', '5eed0000-0000-4000-8000-000000000201', 'ACCEPTED', 'NO_SHOW'),
+  ('5eed0000-0000-4000-8000-000000000105', '5eed0000-0000-4000-8000-000000000205', 'ACCEPTED', 'NO_SHOW'),
   ('5eed0000-0000-4000-8000-000000000106', '5eed0000-0000-4000-8000-000000000203', 'ACCEPTED', 'EXCUSED')
 ) AS a (volunteer_id, shift_id, status, attendance)
 JOIN shifts sh ON sh.id = a.shift_id::uuid;
