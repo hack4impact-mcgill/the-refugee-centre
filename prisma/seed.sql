@@ -76,12 +76,28 @@ FROM (VALUES
 ) AS s (id, title, start_time, end_time, required_languages, position_name)
 JOIN positions p ON p.name = s.position_name;
 
--- Expected counts in the volunteers table (approved = ACCEPTED, refused = REJECTED):
--- Amara 3/1, Diego 1/0, Layla 1/1, Olena 0/2, Wei 0/0 (expired + cancelled), Reza 1/0
+-- Upcoming shifts, a week or so after seeding (9 AM Montreal time), so they
+-- stay upcoming whenever the seed is run
+INSERT INTO shifts (id, title, start_time, end_time, required_languages, preferred_languages, position_id)
+SELECT s.id::uuid, s.title,
+       (date_trunc('day', now() AT TIME ZONE 'America/Toronto') + s.starts_in) AT TIME ZONE 'America/Toronto',
+       (date_trunc('day', now() AT TIME ZONE 'America/Toronto') + s.starts_in + interval '3 hours') AT TIME ZONE 'America/Toronto',
+       ARRAY[]::language[], ARRAY[]::language[], p.id
+FROM (VALUES
+  ('5eed0000-0000-4000-8000-000000000206', 'Front desk', interval '7 days 9 hours', 'Receptionist'),
+  ('5eed0000-0000-4000-8000-000000000207', 'Portal workshop', interval '9 days 9 hours', 'Portal Workshop Assistant')
+) AS s (id, title, starts_in, position_name)
+JOIN positions p ON p.name = s.position_name;
+
+-- Expected counts in the volunteers table (attended / no-shows / not accepted):
+-- Amara 3/0/1, Diego 1/0/0, Layla 0/1/1, Olena 0/0/2, Wei 0/2/2, Reza 0/0/1, Sophie and Samir 0/0/0
+-- No-shows: Layla has 1 (below the limit), Wei has 2 (at the limit, so "No offers")
+-- Reza's only accepted shift was excused, and his offer for 201 was still
+-- pending when the shift started, so it counts as not accepted
 INSERT INTO shift_assignments (volunteer_id, shift_id, status, attendance, sent_at, responded_at)
 SELECT a.volunteer_id::uuid, a.shift_id::uuid, a.status::assignment_status,
        a.attendance::attendance, sh.start_time - interval '3 days',
-       CASE WHEN a.status = 'EXPIRED' THEN NULL ELSE sh.start_time - interval '2 days' END
+       CASE WHEN a.status IN ('EXPIRED', 'PENDING') THEN NULL ELSE sh.start_time - interval '2 days' END
 FROM (VALUES
   ('5eed0000-0000-4000-8000-000000000101', '5eed0000-0000-4000-8000-000000000201', 'ACCEPTED', 'ATTENDED'),
   ('5eed0000-0000-4000-8000-000000000101', '5eed0000-0000-4000-8000-000000000202', 'ACCEPTED', 'ATTENDED'),
@@ -94,8 +110,18 @@ FROM (VALUES
   ('5eed0000-0000-4000-8000-000000000104', '5eed0000-0000-4000-8000-000000000205', 'REJECTED', 'UNMARKED'),
   ('5eed0000-0000-4000-8000-000000000105', '5eed0000-0000-4000-8000-000000000202', 'EXPIRED', 'UNMARKED'),
   ('5eed0000-0000-4000-8000-000000000105', '5eed0000-0000-4000-8000-000000000204', 'CANCELLED_BY_VOLUNTEER', 'UNMARKED'),
-  ('5eed0000-0000-4000-8000-000000000106', '5eed0000-0000-4000-8000-000000000203', 'ACCEPTED', 'EXCUSED')
+  ('5eed0000-0000-4000-8000-000000000105', '5eed0000-0000-4000-8000-000000000201', 'ACCEPTED', 'NO_SHOW'),
+  ('5eed0000-0000-4000-8000-000000000105', '5eed0000-0000-4000-8000-000000000205', 'ACCEPTED', 'NO_SHOW'),
+  ('5eed0000-0000-4000-8000-000000000106', '5eed0000-0000-4000-8000-000000000203', 'ACCEPTED', 'EXCUSED'),
+  ('5eed0000-0000-4000-8000-000000000106', '5eed0000-0000-4000-8000-000000000201', 'PENDING', 'UNMARKED')
 ) AS a (volunteer_id, shift_id, status, attendance)
 JOIN shifts sh ON sh.id = a.shift_id::uuid;
+
+-- Offers for the upcoming shifts, sent yesterday: Amara accepted the front desk
+-- shift and hasn't replied about the workshop yet (Upcoming: Accepted and
+-- Awaiting reply), so neither is counted in the volunteers table
+INSERT INTO shift_assignments (volunteer_id, shift_id, status, attendance, sent_at, responded_at) VALUES
+  ('5eed0000-0000-4000-8000-000000000101', '5eed0000-0000-4000-8000-000000000206', 'ACCEPTED', 'UNMARKED', now() - interval '1 day', now() - interval '12 hours'),
+  ('5eed0000-0000-4000-8000-000000000101', '5eed0000-0000-4000-8000-000000000207', 'PENDING', 'UNMARKED', now() - interval '1 day', NULL);
 
 COMMIT;

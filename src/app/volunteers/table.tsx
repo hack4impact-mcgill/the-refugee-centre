@@ -12,24 +12,37 @@ import TableToolbar, {
   toolbarButtonClassName,
   toolbarPrimaryButtonClassName,
 } from "@/components/table-toolbar";
+import NoShowLimitBadge from "@/components/no-show-limit-badge";
 import { toast } from "@/components/toast";
 import { Language } from "@/generated/prisma/enums";
 import type { VolunteerRecord } from "@/lib/schemas/volunteer";
+import {
+  shiftHistoryHref,
+  type ShiftHistoryGroupId,
+} from "@/lib/shift-history";
 import { formatAvailabilityWindow } from "@/lib/volunteers";
 import { deleteVolunteers } from "./actions";
 
-/** A shift count that opens the volunteer's accepted and refused shifts. */
+/**
+ * A shift count that opens the volunteer's shift history at the group where
+ * those shifts start.
+ */
 function ShiftHistoryLink({
   volunteer,
   count,
+  noun,
+  group,
 }: {
   volunteer: VolunteerRecord;
   count: number;
+  /** What's counted, for screen readers: singular and plural. */
+  noun: [string, string];
+  group: ShiftHistoryGroupId;
 }) {
   return (
     <Link
-      href={`/volunteers/${volunteer.id}/shifts`}
-      aria-label={`${count}, view shift history for ${volunteer.name}`}
+      href={shiftHistoryHref(volunteer.id, group)}
+      aria-label={`${count} ${noun[count === 1 ? 0 : 1]}, view shift history for ${volunteer.name}`}
       className="text-navy-900 underline decoration-sandstone-400 underline-offset-2 hover:decoration-navy-900"
     >
       {count}
@@ -96,16 +109,46 @@ const buildColumns = (
     filter: filterFor("positions", positionNames),
   },
   {
-    label: "# Approved Shifts",
+    label: "# Attended",
     width: "w-[149px]",
-    render: (v) => <ShiftHistoryLink volunteer={v} count={v.approvedShifts} />,
-    sortValue: (v) => v.approvedShifts,
+    render: (v) => (
+      <ShiftHistoryLink
+        volunteer={v}
+        count={v.attendedShifts}
+        noun={["shift attended", "shifts attended"]}
+        group="past-accepted"
+      />
+    ),
+    sortValue: (v) => v.attendedShifts,
   },
   {
-    label: "# Refused Shifts",
+    label: "# No-Shows",
     width: "w-[149px]",
-    render: (v) => <ShiftHistoryLink volunteer={v} count={v.refusedShifts} />,
-    sortValue: (v) => v.refusedShifts,
+    render: (v) => (
+      <>
+        <ShiftHistoryLink
+          volunteer={v}
+          count={v.noShows}
+          noun={["no-show", "no-shows"]}
+          group="past-accepted"
+        />
+        <NoShowLimitBadge noShows={v.noShows} />
+      </>
+    ),
+    sortValue: (v) => v.noShows,
+  },
+  {
+    label: "# Not Accepted",
+    width: "w-[149px]",
+    render: (v) => (
+      <ShiftHistoryLink
+        volunteer={v}
+        count={v.notAcceptedShifts}
+        noun={["offer not accepted", "offers not accepted"]}
+        group="not-accepted"
+      />
+    ),
+    sortValue: (v) => v.notAcceptedShifts,
   },
   {
     label: "Availability",

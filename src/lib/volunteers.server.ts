@@ -3,6 +3,13 @@ import "server-only";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import {
+  ACCEPTED_HISTORY_LABELS,
+  attendedHours,
+  historyStatusLabel,
+  NOT_ACCEPTED_HISTORY_LABELS,
+  type ShiftHistoryRow,
+} from "@/lib/shift-history";
 import { isSignedIn } from "@/lib/supabase/server";
 import {
   volunteerIdSchema,
@@ -32,35 +39,65 @@ type SelectedVolunteer = Prisma.VolunteerGetPayload<{
   select: typeof volunteerSelect;
 }>;
 
-type ShiftCountOf = (
-  volunteerId: string,
-  status: "ACCEPTED" | "REJECTED",
-) => number;
+type ShiftCounts = Pick<
+  VolunteerRecord,
+  "attendedShifts" | "noShows" | "notAcceptedShifts"
+>;
 
-/** Counts accepted and refused shift offers, per volunteer. */
+type ShiftCountsOf = (volunteerId: string) => ShiftCounts;
+
+/**
+ * Counts each volunteer's shift offers over all time: accepted shifts they
+ * attended or didn't show up to (the numbers the ranking's filters and score
+ * use), and offers they didn't accept, as the shift history page groups them.
+ *
+ * The counts measure reliability, not activity, so some offers on purpose fall
+ * in none of them: excused and Not Marked shifts, accepted shifts that haven't
+ * started, and offers still awaiting a reply for shifts that haven't started.
+ * A volunteer whose offers are all of those shows 0 / 0 / 0, though their shift
+ * history page lists every offer.
+ */
 async function countShifts(
   where: Prisma.ShiftAssignmentWhereInput = {},
-): Promise<ShiftCountOf> {
-  const counts = await prisma.shiftAssignment.groupBy({
-    by: ["volunteerId", "status"],
-    where: { ...where, status: { in: ["ACCEPTED", "REJECTED"] } },
+): Promise<ShiftCountsOf> {
+  const groups = await prisma.shiftAssignment.groupBy({
+    by: ["volunteerId", "status", "attendance"],
+    where: {
+      ...where,
+      NOT: { status: "PENDING", shift: { startTime: { gt: new Date() } } },
+    },
     _count: { _all: true },
   });
-  return (volunteerId, status) =>
-    counts.find(
-      (count) => count.volunteerId === volunteerId && count.status === status,
-    )?._count._all ?? 0;
+
+  const countsById = new Map<string, ShiftCounts>();
+  for (const { volunteerId, status, attendance, _count } of groups) {
+    const counts = countsById.get(volunteerId) ?? {
+      attendedShifts: 0,
+      noShows: 0,
+      notAcceptedShifts: 0,
+    };
+    if (status !== "ACCEPTED") counts.notAcceptedShifts += _count._all;
+    else if (attendance === "ATTENDED") counts.attendedShifts += _count._all;
+    else if (attendance === "NO_SHOW") counts.noShows += _count._all;
+    countsById.set(volunteerId, counts);
+  }
+
+  return (volunteerId) =>
+    countsById.get(volunteerId) ?? {
+      attendedShifts: 0,
+      noShows: 0,
+      notAcceptedShifts: 0,
+    };
 }
 
 function toRecord(
   volunteer: SelectedVolunteer,
-  countOf: ShiftCountOf,
+  countsOf: ShiftCountsOf,
 ): VolunteerRecord {
   return {
     ...volunteer,
     positions: volunteer.positions.map(({ position }) => position),
-    approvedShifts: countOf(volunteer.id, "ACCEPTED"),
-    refusedShifts: countOf(volunteer.id, "REJECTED"),
+    ...countsOf(volunteer.id),
   };
 }
 
@@ -84,7 +121,7 @@ export async function getVolunteerTableData(): Promise<{
 }> {
   if (!(await isSignedIn())) redirect("/login");
 
-  const [volunteers, countOf, positions] = await Promise.all([
+  const [volunteers, countsOf, positions] = await Promise.all([
     prisma.volunteer.findMany({
       orderBy: { name: "asc" },
       select: volunteerSelect,
@@ -94,7 +131,7 @@ export async function getVolunteerTableData(): Promise<{
   ]);
 
   return {
-    volunteers: volunteers.map((volunteer) => toRecord(volunteer, countOf)),
+    volunteers: volunteers.map((volunteer) => toRecord(volunteer, countsOf)),
     positionNames: positions.map(({ name }) => name),
   };
 }
@@ -115,14 +152,14 @@ export async function getVolunteerProfile(
   if (!(await isSignedIn())) redirect("/login");
   if (!isVolunteerId(volunteerId)) return null;
 
-  const [volunteer, countOf] = await Promise.all([
+  const [volunteer, countsOf] = await Promise.all([
     prisma.volunteer.findUnique({
       where: { id: volunteerId },
       select: volunteerSelect,
     }),
     countShifts({ volunteerId }),
   ]);
-  return volunteer && toRecord(volunteer, countOf);
+  return volunteer && toRecord(volunteer, countsOf);
 }
 
 export type ShiftHistoryEntry = {
@@ -132,17 +169,47 @@ export type ShiftHistoryEntry = {
   endTime: Date;
   allDay: boolean;
   respondedAt: Date | null;
+  /** Null unless the volunteer attended. */
+  hours: number | null;
 };
 
-/**
- * The shifts a volunteer accepted and refused, most recent first. Returns null
- * when there is no such volunteer. Redirects signed-out users to /login.
- */
-export async function getVolunteerShiftHistory(volunteerId: string): Promise<{
+export type ShiftHistorySection = {
+  /**
+   * "Accepted" or "Awaiting reply" for upcoming shifts, and a History page
+   * status label, e.g. "Showed Up", for the rest.
+   */
+  label: string;
+  shifts: ShiftHistoryEntry[];
+};
+
+export type VolunteerShiftHistory = {
   name: string;
-  accepted: ShiftHistoryEntry[];
-  refused: ShiftHistoryEntry[];
-} | null> {
+  /** Shifts that haven't started, accepted or awaiting a reply. */
+  upcoming: ShiftHistorySection[];
+  /** Accepted shifts that have started, by attendance. */
+  accepted: ShiftHistorySection[];
+  /** Offers the volunteer didn't accept, by how they ended. */
+  notAccepted: ShiftHistorySection[];
+};
+
+/** The sections of the Upcoming group, by the offer's status. */
+const UPCOMING_LABELS = {
+  ACCEPTED: "Accepted",
+  PENDING: "Awaiting reply",
+} as const;
+
+/**
+ * Every shift a volunteer was offered, in three groups. Shifts that haven't
+ * started are Upcoming while accepted or awaiting a reply; the rest are labelled
+ * as on the History page. A pending offer for a shift that has started counts
+ * as not accepted, since the shift went ahead without a reply. Empty sections
+ * are left out. Upcoming sections list the soonest shift first, and the rest the
+ * most recent first. Returns null when there is no such volunteer. Redirects
+ * signed-out users to /login.
+ */
+export async function getVolunteerShiftHistory(
+  volunteerId: string,
+): Promise<VolunteerShiftHistory | null> {
   if (!(await isSignedIn())) redirect("/login");
   if (!isVolunteerId(volunteerId)) return null;
 
@@ -151,10 +218,10 @@ export async function getVolunteerShiftHistory(volunteerId: string): Promise<{
     select: {
       name: true,
       assignments: {
-        where: { status: { in: ["ACCEPTED", "REJECTED"] } },
         orderBy: { shift: { startTime: "desc" } },
         select: {
           status: true,
+          attendance: true,
           respondedAt: true,
           shift: {
             select: {
@@ -171,25 +238,105 @@ export async function getVolunteerShiftHistory(volunteerId: string): Promise<{
   });
   if (!volunteer) return null;
 
-  const entries = volunteer.assignments.map(
-    ({ status, respondedAt, shift }) => ({
-      status,
-      entry: {
-        shiftId: shift.id,
-        title: shift.title,
-        startTime: shift.startTime,
-        endTime: shift.endTime,
-        allDay: shift.allDay,
-        respondedAt,
-      },
-    }),
-  );
+  const now = new Date();
+  const upcomingByLabel = new Map<string, ShiftHistoryEntry[]>();
+  const byLabel = new Map<string, ShiftHistoryEntry[]>();
+  for (const {
+    status,
+    attendance,
+    respondedAt,
+    shift,
+  } of volunteer.assignments) {
+    const entry: ShiftHistoryEntry = {
+      shiftId: shift.id,
+      title: shift.title,
+      startTime: shift.startTime,
+      endTime: shift.endTime,
+      allDay: shift.allDay,
+      respondedAt,
+      hours: attendedHours(shift, attendance),
+    };
+    if (
+      (status === "ACCEPTED" || status === "PENDING") &&
+      shift.startTime > now
+    ) {
+      // Assignments come newest first, so unshifting puts the soonest first.
+      const label = UPCOMING_LABELS[status];
+      const shifts = upcomingByLabel.get(label) ?? [];
+      shifts.unshift(entry);
+      upcomingByLabel.set(label, shifts);
+      continue;
+    }
+    const label = historyStatusLabel(status, attendance);
+    const shifts = byLabel.get(label) ?? [];
+    shifts.push(entry);
+    byLabel.set(label, shifts);
+  }
+
+  const sectionsFor = (
+    sectionsByLabel: Map<string, ShiftHistoryEntry[]>,
+    labels: readonly string[],
+  ) =>
+    labels.flatMap((label) => {
+      const shifts = sectionsByLabel.get(label);
+      return shifts ? [{ label, shifts }] : [];
+    });
 
   return {
     name: volunteer.name,
-    accepted: entries
-      .filter((e) => e.status === "ACCEPTED")
-      .map((e) => e.entry),
-    refused: entries.filter((e) => e.status === "REJECTED").map((e) => e.entry),
+    upcoming: sectionsFor(upcomingByLabel, Object.values(UPCOMING_LABELS)),
+    accepted: sectionsFor(byLabel, ACCEPTED_HISTORY_LABELS),
+    notAccepted: sectionsFor(byLabel, NOT_ACCEPTED_HISTORY_LABELS),
+  };
+}
+
+/**
+ * Loads everything the History page needs: every shift offer whose shift has
+ * started, newest shift first, and the position names to filter by. Redirects
+ * signed-out users to /login.
+ */
+export async function getShiftHistoryTableData(): Promise<{
+  rows: ShiftHistoryRow[];
+  positionNames: string[];
+}> {
+  if (!(await isSignedIn())) redirect("/login");
+
+  const [assignments, positions] = await Promise.all([
+    prisma.shiftAssignment.findMany({
+      where: { shift: { startTime: { lte: new Date() } } },
+      orderBy: [
+        { shift: { startTime: "desc" } },
+        { volunteer: { name: "asc" } },
+      ],
+      select: {
+        id: true,
+        status: true,
+        attendance: true,
+        volunteer: { select: { id: true, name: true } },
+        shift: {
+          select: {
+            startTime: true,
+            endTime: true,
+            allDay: true,
+            position: { select: { name: true } },
+          },
+        },
+      },
+    }),
+    getPositionOptions(),
+  ]);
+
+  return {
+    rows: assignments.map(({ id, status, attendance, volunteer, shift }) => ({
+      id,
+      volunteerId: volunteer.id,
+      volunteerName: volunteer.name,
+      position: shift.position?.name ?? null,
+      startTime: shift.startTime,
+      allDay: shift.allDay,
+      statusLabel: historyStatusLabel(status, attendance),
+      hours: attendedHours(shift, attendance),
+    })),
+    positionNames: positions.map(({ name }) => name),
   };
 }

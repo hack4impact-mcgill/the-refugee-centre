@@ -3,8 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { BsPencilSquare } from "react-icons/bs";
+import NoShowLimitBadge from "@/components/no-show-limit-badge";
 import { DayOfWeek } from "@/generated/prisma/enums";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
+import { shiftHistoryHref } from "@/lib/shift-history";
 import { formatDayName, formatTimeRange } from "@/lib/volunteers";
 import { getVolunteerProfile } from "@/lib/volunteers.server";
 
@@ -73,7 +75,6 @@ export default async function VolunteerProfilePage({
 }: PageProps<"/volunteers/[id]">) {
   const volunteer = await getVolunteerProfile((await params).id);
   if (!volunteer) notFound();
-  const shiftsHref = `/volunteers/${volunteer.id}/shifts`;
 
   return (
     <div className="flex min-h-full flex-col">
@@ -105,18 +106,38 @@ export default async function VolunteerProfilePage({
           value={volunteer.positions.map(({ name }) => name).join(", ")}
         />
         <ProfileField
-          label="Approved Shifts"
+          label="Shifts Attended"
           value={
-            <Link href={shiftsHref} className={shiftsLinkClassName}>
-              {volunteer.approvedShifts}
+            <Link
+              href={shiftHistoryHref(volunteer.id, "past-accepted")}
+              className={shiftsLinkClassName}
+            >
+              {volunteer.attendedShifts}
             </Link>
           }
         />
         <ProfileField
-          label="Refused Shifts"
+          label="No-Shows"
           value={
-            <Link href={shiftsHref} className={shiftsLinkClassName}>
-              {volunteer.refusedShifts}
+            <>
+              <Link
+                href={shiftHistoryHref(volunteer.id, "past-accepted")}
+                className={shiftsLinkClassName}
+              >
+                {volunteer.noShows}
+              </Link>
+              <NoShowLimitBadge noShows={volunteer.noShows} />
+            </>
+          }
+        />
+        <ProfileField
+          label="Offers Not Accepted"
+          value={
+            <Link
+              href={shiftHistoryHref(volunteer.id, "not-accepted")}
+              className={shiftsLinkClassName}
+            >
+              {volunteer.notAcceptedShifts}
             </Link>
           }
         />
