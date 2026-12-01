@@ -20,7 +20,7 @@ import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
 import { toast } from "@/components/toast";
 import { Language, ShiftLocation } from "@/generated/prisma/enums";
-import type { VolunteerOption } from "@/lib/assignments";
+import { volunteerCount, type VolunteerOption } from "@/lib/assignments";
 import {
   MAX_NOTES_LENGTH,
   MAX_VOLUNTEERS_NEEDED,
@@ -38,10 +38,8 @@ import {
 import PositionCombobox from "./position-combobox";
 import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
-import VolunteerAssignments, {
-  useShiftAssignments,
-  volunteerCount,
-} from "./volunteer-assignments";
+import { useShiftAssignments } from "./use-shift-assignments";
+import VolunteerAssignments from "./volunteer-assignments";
 
 const POPUP_GAP = 8;
 

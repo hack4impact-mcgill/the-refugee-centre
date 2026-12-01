@@ -91,51 +91,51 @@ export const STATUS_STYLES: Record<
   },
 };
 
-/** E.g. "RK" for "Rei Kong" */
+/** "1 volunteer", "3 volunteers" */
+export function volunteerCount(count: number) {
+  return `${count} ${count === 1 ? "volunteer" : "volunteers"}`;
+}
+
+/** E.g. "RK" for "Rei Kong", "A" for "Amara" */
 export function initialsOf(name: string) {
   const words = name.trim().split(/\s+/).filter(Boolean);
-  const letters =
-    words.length > 1 ? [words[0][0], words.at(-1)![0]] : [words[0]?.[0] ?? ""];
-  return letters.join("").toUpperCase();
+  const first = words[0]?.[0] ?? "";
+  const last = words.length > 1 ? words[words.length - 1][0] : "";
+  return (first + last).toUpperCase();
 }
 
 /**
- * Why a volunteer doesn't fit a shift (not approved for its position, missing
- * a required language, or not available then), or null when they do. Only a
- * hint: admins can still assign them.
+ * A check of why a volunteer doesn't fit `shift` (not approved for its
+ * position, missing a required language, or not available then), returning
+ * null when they do. Only a hint: admins can still assign them. The shift's
+ * times are worked out once, so the check is cheap to run per volunteer.
  */
-export function fitProblem(
-  volunteer: VolunteerOption,
-  shift: {
-    position: { id: string; name: string } | null;
-    requiredLanguages: Language[];
-    start: Date;
-    end: Date;
-    allDay: boolean;
-  },
-) {
-  if (shift.position && !volunteer.positionIds.includes(shift.position.id)) {
-    return `Not approved for ${shift.position.name}`;
-  }
-  const missing = shift.requiredLanguages.filter(
-    (language) => !volunteer.languages.includes(language),
-  );
-  if (missing.length) return `Doesn't speak ${missing.join(", ")}`;
+export function fitCheckFor(shift: {
+  position: { id: string; name: string } | null;
+  requiredLanguages: Language[];
+  start: Date;
+  end: Date;
+  allDay: boolean;
+}) {
   // Availability is by time of day, which an all-day shift doesn't have.
-  if (!shift.allDay) {
-    const ranges = shiftTimeRanges(
-      {
-        id: "",
-        positionId: shift.position?.id ?? "",
-        requiredLanguages: shift.requiredLanguages,
-        startTime: shift.start,
-        endTime: shift.end,
-      },
-      RANKING_CONFIG.timeZone,
+  const ranges = shift.allDay
+    ? []
+    : shiftTimeRanges(
+        { startTime: shift.start, endTime: shift.end },
+        RANKING_CONFIG.timeZone,
+      );
+
+  return (volunteer: VolunteerOption): string | null => {
+    if (shift.position && !volunteer.positionIds.includes(shift.position.id)) {
+      return `Not approved for ${shift.position.name}`;
+    }
+    const missing = shift.requiredLanguages.filter(
+      (language) => !volunteer.languages.includes(language),
     );
+    if (missing.length) return `Doesn't speak ${missing.join(", ")}`;
     if (!ranges.every((range) => isCovered(range, volunteer.availability))) {
       return "Not available at this time";
     }
-  }
-  return null;
+    return null;
+  };
 }

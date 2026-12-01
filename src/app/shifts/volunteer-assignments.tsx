@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -17,213 +18,20 @@ import {
   BsPlusCircle,
   BsSearch,
 } from "react-icons/bs";
-import { toast } from "@/components/toast";
 import {
-  fitProblem,
+  fitCheckFor,
   initialsOf,
-  isActive,
   STATUS_STYLES,
-  type AssignmentRecord,
-  type AssignmentsResult,
+  volunteerCount,
   type ShownStatus,
   type VolunteerOption,
 } from "@/lib/assignments";
-import type { AssignmentChange } from "@/lib/schemas/assignment";
+import { searchByName } from "@/lib/search";
 import type { ShiftDraft } from "@/lib/shifts";
+import type { ShiftAssignments } from "./use-shift-assignments";
 
-/** "1 volunteer", "3 volunteers" */
-export function volunteerCount(count: number) {
-  return `${count} ${count === 1 ? "volunteer" : "volunteers"}`;
-}
-
-async function changeAssignments(
-  shiftId: string,
-  method: "POST" | "DELETE",
-  volunteerIds: string[],
-): Promise<AssignmentsResult> {
-  const response = await fetch(`/api/shifts/${shiftId}/assignments`, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ volunteerIds } satisfies AssignmentChange),
-  });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json();
-}
-
-/**
- * The Volunteers tab's state. Volunteers are first placed in the shift's
- * empty rows, which is only kept here (auto-assign will fill rows the same
- * way, for an admin to check). Assigning the selected ones is what saves them.
- */
-export function useShiftAssignments({
-  shiftId,
-  isNew,
-  onSaved,
-}: {
-  shiftId: string;
-  /** A shift that isn't created yet has nothing to load or assign to */
-  isNew: boolean;
-  /** After assigning or removing, with the shift's saved preferred number */
-  onSaved: (volunteersNeeded: number) => void;
-}) {
-  // Null while loading
-  const [saved, setSaved] = useState<AssignmentRecord[] | null>(
-    isNew ? [] : null,
-  );
-  const [loadError, setLoadError] = useState(false);
-  // Placed in a row, not assigned yet
-  const [placed, setPlaced] = useState<VolunteerOption[]>([]);
-  // Volunteer ids, placed or saved
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [pending, setPending] = useState<"assign" | "remove" | null>(null);
-
-  useEffect(() => {
-    if (isNew) return;
-    const controller = new AbortController();
-    fetch(`/api/shifts/${shiftId}/assignments`, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(await response.text());
-        setSaved(await response.json());
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        console.error(err);
-        setLoadError(true);
-      });
-    return () => controller.abort();
-  }, [shiftId, isNew]);
-
-  /** Holding one of the shift's spots: assigned, offered or accepted */
-  const active = (saved ?? []).filter(({ status }) => isActive(status));
-  /** Turned it down or let it lapse, listed after the spots */
-  const inactive = (saved ?? []).filter(({ status }) => !isActive(status));
-  const selectedPlaced = placed.filter(({ id }) => selected.has(id));
-  const selectedSaved = active.filter(({ volunteerId }) =>
-    selected.has(volunteerId),
-  );
-
-  function deselect(ids: string[]) {
-    setSelected((current) => {
-      const next = new Set(current);
-      for (const id of ids) next.delete(id);
-      return next;
-    });
-  }
-
-  function toggle(volunteerId: string) {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (!next.delete(volunteerId)) next.add(volunteerId);
-      return next;
-    });
-  }
-
-  function place(volunteer: VolunteerOption) {
-    setPlaced((current) => [...current, volunteer]);
-  }
-
-  /** Drops placed volunteers from the bottom so the rows fit `spots` */
-  function fitTo(spots: number) {
-    const keep = Math.max(0, spots - active.length);
-    if (placed.length <= keep) return;
-    deselect(placed.slice(keep).map(({ id }) => id));
-    setPlaced(placed.slice(0, keep));
-  }
-
-  async function assign() {
-    if (pending || !selectedPlaced.length) return;
-    const ids = selectedPlaced.map(({ id }) => id);
-    setPending("assign");
-    try {
-      const result = await changeAssignments(shiftId, "POST", ids);
-      setSaved(result.assignments);
-      setPlaced((current) => current.filter(({ id }) => !ids.includes(id)));
-      deselect(ids);
-      onSaved(result.volunteersNeeded);
-      toast.success(`${volunteerCount(ids.length)} assigned`, {
-        description: selectedPlaced.map(({ name }) => name).join(", "),
-      });
-    } catch (err) {
-      console.error(err);
-      toast.error("Couldn't assign volunteers", { description: "Try again." });
-    } finally {
-      setPending(null);
-    }
-  }
-
-  async function remove() {
-    if (pending) return;
-    const placedIds = selectedPlaced.map(({ id }) => id);
-    const savedIds = selectedSaved.map(({ volunteerId }) => volunteerId);
-    setPlaced((current) => current.filter(({ id }) => !placedIds.includes(id)));
-    deselect(placedIds);
-    if (!savedIds.length) return;
-
-    setPending("remove");
-    try {
-      const result = await changeAssignments(shiftId, "DELETE", savedIds);
-      setSaved(result.assignments);
-      deselect(savedIds);
-      onSaved(result.volunteersNeeded);
-      toast.success(`${volunteerCount(savedIds.length)} removed`, {
-        description: selectedSaved.map(({ name }) => name).join(", "),
-      });
-    } catch (err) {
-      console.error(err);
-      toast.error("Couldn't remove volunteers", { description: "Try again." });
-    } finally {
-      setPending(null);
-    }
-  }
-
-  return {
-    loading: saved === null && !loadError,
-    loadError,
-    active,
-    inactive,
-    placed,
-    selected,
-    selectedPlaced,
-    selectedCount: selectedPlaced.length + selectedSaved.length,
-    pending,
-    toggle,
-    place,
-    fitTo,
-    assign,
-    remove,
-  };
-}
-
-export type ShiftAssignments = ReturnType<typeof useShiftAssignments>;
-
-/** The volunteers matching what was typed, ones who fit the shift first */
-function matchVolunteers(
-  candidates: { volunteer: VolunteerOption; problem: string | null }[],
-  query: string,
-) {
-  const typed = query.trim().toLowerCase();
-  return candidates
-    .map((candidate) => {
-      const name = candidate.volunteer.name.toLowerCase();
-      const rank = !typed
-        ? 0
-        : name.startsWith(typed)
-          ? 0
-          : name.split(/\s+/).some((word) => word.startsWith(typed))
-            ? 1
-            : name.includes(typed)
-              ? 2
-              : null;
-      return { ...candidate, rank };
-    })
-    .filter((candidate) => candidate.rank !== null)
-    .sort(
-      (a, b) =>
-        Number(a.problem !== null) - Number(b.problem !== null) ||
-        a.rank! - b.rank! ||
-        a.volunteer.name.localeCompare(b.volunteer.name),
-    );
-}
+/** Not yet assigned to the shift, with why they don't fit it, if they don't */
+type Candidate = { volunteer: VolunteerOption; problem: string | null };
 
 function StatusPill({ status }: { status: ShownStatus }) {
   const { label, pill } = STATUS_STYLES[status];
@@ -340,21 +148,35 @@ export default function VolunteerAssignments({
     draft.volunteersNeeded - active.length - placed.length,
   );
 
-  const onShift = new Set([
-    ...active.map(({ volunteerId }) => volunteerId),
-    ...inactive.map(({ volunteerId }) => volunteerId),
-    ...placed.map(({ id }) => id),
-  ]);
-  const matches = matchVolunteers(
-    volunteers
-      .filter((volunteer) => !onShift.has(volunteer.id))
-      .map((volunteer) => ({
-        volunteer,
-        problem: fitProblem(volunteer, draft),
-      })),
-    query,
+  // Only rebuilt when the shift's position, languages or times change
+  const { position, requiredLanguages, start, end, allDay } = draft;
+  const fitCheck = useMemo(
+    () => fitCheckFor({ position, requiredLanguages, start, end, allDay }),
+    [position, requiredLanguages, start, end, allDay],
   );
-  const activeMatch = open && emptyRows > 0 ? matches[activeIndex] : undefined;
+
+  // Worked out only while the list is open. Best match first, then
+  // volunteers who fit the shift, then by name.
+  let matches: Candidate[] = [];
+  if (open) {
+    const onShift = new Set([
+      ...active.map(({ volunteerId }) => volunteerId),
+      ...inactive.map(({ volunteerId }) => volunteerId),
+      ...placed.map(({ id }) => id),
+    ]);
+    const candidates = volunteers
+      .filter((volunteer) => !onShift.has(volunteer.id))
+      .map((volunteer) => ({ volunteer, problem: fitCheck(volunteer) }));
+    matches = searchByName(
+      candidates,
+      query,
+      ({ volunteer }) => volunteer.name,
+      (a, b) =>
+        Number(a.problem !== null) - Number(b.problem !== null) ||
+        a.volunteer.name.localeCompare(b.volunteer.name),
+    );
+  }
+  const activeMatch = emptyRows > 0 ? matches[activeIndex] : undefined;
 
   // Keep the highlighted row in view while moving through a long list.
   useEffect(() => {
@@ -410,7 +232,11 @@ export default function VolunteerAssignments({
       case "ArrowDown":
         event.preventDefault();
         if (!open) setOpen(true);
-        else setActiveIndex((index) => Math.min(index + 1, matches.length - 1));
+        else {
+          setActiveIndex((index) =>
+            Math.max(0, Math.min(index + 1, matches.length - 1)),
+          );
+        }
         break;
       case "ArrowUp":
         event.preventDefault();

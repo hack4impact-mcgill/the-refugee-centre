@@ -11,43 +11,12 @@ import {
 import { BsCheck2, BsChevronDown, BsPlusLg } from "react-icons/bs";
 import { createPosition } from "@/app/positions/actions";
 import type { PositionOption } from "@/lib/schemas/position";
+import { searchByName } from "@/lib/search";
 
 /** A row of the dropdown: a position to pick, or one to create */
 type Item =
   | { kind: "position"; position: PositionOption }
   | { kind: "create"; name: string };
-
-/**
- * How well `name` matches `query` (both lowercase), lower is better: starts
- * with it, then a later word starts with it, then has it anywhere. Null when
- * it doesn't match.
- */
-function matchRank(name: string, query: string) {
-  if (name.startsWith(query)) return 0;
-  if (name.split(/\s+/).some((word) => word.startsWith(query))) return 1;
-  if (name.includes(query)) return 2;
-  return null;
-}
-
-/** The positions matching what was typed, best first (all of them for "") */
-function matchPositions(positions: PositionOption[], query: string) {
-  const typed = query.trim().toLowerCase();
-  if (!typed) return positions;
-  return positions
-    .map((position) => ({
-      position,
-      rank: matchRank(position.name.toLowerCase(), typed),
-    }))
-    .filter(
-      (match): match is { position: PositionOption; rank: number } =>
-        match.rank !== null,
-    )
-    .sort(
-      (a, b) =>
-        a.rank - b.rank || a.position.name.localeCompare(b.position.name),
-    )
-    .map(({ position }) => position);
-}
 
 /**
  * The shift popup's title: picks the shift's position, filtering the list as
@@ -89,10 +58,9 @@ export default function PositionCombobox({
     (position) => position.name.toLowerCase() === typed.toLowerCase(),
   );
   const items: Item[] = [
-    ...matchPositions(positions, typed).map((position): Item => ({
-      kind: "position",
-      position,
-    })),
+    ...searchByName(positions, typed, ({ name }) => name).map(
+      (position): Item => ({ kind: "position", position }),
+    ),
     ...(typed && !exists ? [{ kind: "create", name: typed } as const] : []),
   ];
   const active = open ? items[activeIndex] : undefined;

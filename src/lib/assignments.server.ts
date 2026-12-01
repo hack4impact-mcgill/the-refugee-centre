@@ -1,7 +1,7 @@
 import "server-only";
 
 import { redirect } from "next/navigation";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import {
   ACTIVE_STATUSES,
   type AssignmentRecord,
@@ -15,6 +15,8 @@ type Tx = Prisma.TransactionClient;
 
 /** A request that can't be applied, e.g. an unknown volunteer (a 400) */
 export class InvalidAssignmentError extends Error {}
+
+const ALREADY_ON_SHIFT = "Some of those volunteers are already on this shift.";
 
 /** Every volunteer, alphabetically, for the shift popup's search. */
 export async function getVolunteerOptions(): Promise<VolunteerOption[]> {
@@ -38,19 +40,22 @@ export async function getVolunteerOptions(): Promise<VolunteerOption[]> {
   }));
 }
 
-/** The volunteers on a shift, except withdrawn ones, in the order assigned */
-async function listAssignments(
-  tx: Tx,
-  shiftId: string,
-): Promise<AssignmentRecord[]> {
-  const assignments = await tx.shiftAssignment.findMany({
-    where: { shiftId, status: { not: "WITHDRAWN" } },
-    orderBy: [{ createdAt: "asc" }, { volunteer: { name: "asc" } }],
-    select: {
-      status: true,
-      volunteer: { select: { id: true, name: true, languages: true } },
-    },
-  });
+/** A shift's assignments as the popup lists them: withdrawn ones aside, in the order assigned */
+const shownAssignments = {
+  where: { status: { not: "WITHDRAWN" } },
+  orderBy: [{ createdAt: "asc" }, { volunteer: { name: "asc" } }],
+  select: {
+    status: true,
+    volunteer: { select: { id: true, name: true, languages: true } },
+  },
+} satisfies Prisma.Shift$assignmentsArgs;
+
+type ShownAssignment = Prisma.ShiftAssignmentGetPayload<
+  Pick<typeof shownAssignments, "select">
+>;
+
+function toRecords(assignments: ShownAssignment[]): AssignmentRecord[] {
+  // The query already leaves WITHDRAWN out; this tells TypeScript so.
   return assignments.flatMap(({ status, volunteer }) =>
     status === "WITHDRAWN"
       ? []
@@ -65,15 +70,23 @@ async function listAssignments(
   );
 }
 
+async function listAssignments(tx: Tx, shiftId: string) {
+  const { where, ...args } = shownAssignments;
+  return toRecords(
+    await tx.shiftAssignment.findMany({
+      ...args,
+      where: { ...where, shiftId },
+    }),
+  );
+}
+
 /** The volunteers on a shift, or null when there's no such shift */
-export function getShiftAssignments(shiftId: string) {
-  return prisma.$transaction(async (tx) => {
-    const shift = await tx.shift.findUnique({
-      where: { id: shiftId },
-      select: { id: true },
-    });
-    return shift && listAssignments(tx, shiftId);
+export async function getShiftAssignments(shiftId: string) {
+  const shift = await prisma.shift.findUnique({
+    where: { id: shiftId },
+    select: { assignments: shownAssignments },
   });
+  return shift && toRecords(shift.assignments);
 }
 
 /** How many of a shift's spots are taken (see `ACTIVE_STATUSES`) */
@@ -89,10 +102,25 @@ function activeCount(tx: Tx, shiftId: string) {
  * shift then has more volunteers than its preferred number, the number is
  * raised to match. Returns null when there's no such shift.
  */
-export function assignVolunteers(
+export async function assignVolunteers(
   shiftId: string,
   volunteerIds: string[],
 ): Promise<AssignmentsResult | null> {
+  try {
+    return await assignInTransaction(shiftId, volunteerIds);
+  } catch (err) {
+    // Someone else assigned one of them in the meantime.
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      throw new InvalidAssignmentError(ALREADY_ON_SHIFT);
+    }
+    throw err;
+  }
+}
+
+function assignInTransaction(shiftId: string, volunteerIds: string[]) {
   return prisma.$transaction(async (tx) => {
     const shift = await tx.shift.findUnique({
       where: { id: shiftId },
@@ -112,9 +140,7 @@ export function assignVolunteers(
       select: { volunteerId: true, status: true },
     });
     if (existing.some(({ status }) => status !== "WITHDRAWN")) {
-      throw new InvalidAssignmentError(
-        "Some of those volunteers are already on this shift.",
-      );
+      throw new InvalidAssignmentError(ALREADY_ON_SHIFT);
     }
 
     const withdrawn = existing.map(({ volunteerId }) => volunteerId);
@@ -150,7 +176,7 @@ export function assignVolunteers(
     return {
       assignments: await listAssignments(tx, shiftId),
       volunteersNeeded,
-    };
+    } satisfies AssignmentsResult;
   });
 }
 

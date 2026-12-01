@@ -292,8 +292,8 @@ export async function getVolunteerShiftHistory(
 
 /**
  * Loads everything the History page needs: every shift offer whose shift has
- * started (not ASSIGNED ones, which were never sent), newest shift first, and the position names to filter by. Redirects
- * signed-out users to /login.
+ * started (not ASSIGNED ones, which were never sent), newest shift first, and
+ * the position names to filter by. Redirects signed-out users to /login.
  */
 export async function getShiftHistoryTableData(): Promise<{
   rows: ShiftHistoryRow[];

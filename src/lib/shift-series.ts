@@ -482,9 +482,14 @@ function scopeProblem(
 
 /**
  * Throws an `InvalidShiftError` when any shift `where` matches now needs fewer
- * volunteers than are assigned to it, offered it or have accepted it.
+ * volunteers than are assigned to it, offered it or have accepted it. `series`
+ * is whether `where` is several shifts of a series, for the message.
  */
-async function checkVolunteersNeeded(tx: Tx, where: Prisma.ShiftWhereInput) {
+async function checkVolunteersNeeded(
+  tx: Tx,
+  where: Prisma.ShiftWhereInput,
+  series: boolean,
+) {
   const shifts = await tx.shift.findMany({
     where,
     select: {
@@ -501,8 +506,11 @@ async function checkVolunteersNeeded(tx: Tx, where: Prisma.ShiftWhereInput) {
   );
   if (short) {
     const count = short._count.assignments;
+    const who = `${count} ${count === 1 ? "volunteer is" : "volunteers are"}`;
     throw new InvalidShiftError(
-      `${count} ${count === 1 ? "volunteer is" : "volunteers are"} assigned to this shift, so it needs at least ${count}.`,
+      series
+        ? `${who} assigned to one of these shifts, so they need at least ${count}.`
+        : `${who} assigned to this shift, so it needs at least ${count}.`,
     );
   }
 }
@@ -551,11 +559,11 @@ export function updateShift(
     }
 
     if (fields.volunteersNeeded < current.volunteersNeeded) {
+      const seriesId = scope === "this" ? undefined : current.recurrence?.id;
       await checkVolunteersNeeded(
         tx,
-        current.recurrence && scope !== "this"
-          ? { recurrenceId: current.recurrence.id }
-          : { id: resultId },
+        seriesId ? { recurrenceId: seriesId } : { id: resultId },
+        seriesId !== undefined,
       );
     }
 
