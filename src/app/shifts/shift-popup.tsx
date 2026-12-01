@@ -20,10 +20,12 @@ import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
 import { Language, ShiftLocation } from "@/generated/prisma/enums";
 import {
+  MAX_NOTES_LENGTH,
   MAX_VOLUNTEERS_NEEDED,
   TRC_ADDRESS,
   type SeriesScope,
 } from "@/lib/schemas/shift";
+import type { PositionOption } from "@/lib/schemas/position";
 import {
   editScopes,
   formatDateLine,
@@ -31,6 +33,7 @@ import {
   shiftEventClass,
   type ShiftDraft,
 } from "@/lib/shifts";
+import PositionCombobox from "./position-combobox";
 import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
 
@@ -60,6 +63,8 @@ type Tab = (typeof TABS)[number]["id"];
 
 type ShiftPopupProps = {
   draft: ShiftDraft;
+  /** Every position, alphabetically, for the position picker */
+  positions: PositionOption[];
   pending: "save" | "delete" | null;
   onChange: (patch: Partial<ShiftDraft>) => void;
   /** `scope` is which shifts of its series the edit applies to */
@@ -75,6 +80,7 @@ type ShiftPopupProps = {
 
 export default function ShiftPopup({
   draft,
+  positions,
   pending,
   onChange,
   onSave,
@@ -83,6 +89,7 @@ export default function ShiftPopup({
   suspended = false,
 }: ShiftPopupProps) {
   const popupRef = useRef<HTMLDivElement>(null);
+  // The position picker, which is also the popup's title
   const titleRef = useRef<HTMLInputElement>(null);
   // Hidden for the first paint: the popup has to be measured before it can be
   // placed next to the shift without running off screen.
@@ -155,6 +162,8 @@ export default function ShiftPopup({
   useEffect(() => {
     if (suspended) return;
     function handleKeyDown(event: KeyboardEvent) {
+      // Already handled by a field, e.g. closing the position picker's list
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") onDiscard();
     }
     function handlePointerDown(event: PointerEvent) {
@@ -239,28 +248,15 @@ export default function ShiftPopup({
                 aria-labelledby="shift-tab-info"
                 className="flex min-h-0 flex-1 flex-col"
               >
-                {/* The name doubles as the popup's heading: it reads as a
-                    title and edits in place, underlined by the rule from the
-                    design. */}
-                <div className="flex flex-col gap-1 px-3 pb-3 pt-4">
-                  <label className="sr-only" htmlFor="shift-title">
-                    Shift name
-                  </label>
-                  <input
-                    id="shift-title"
-                    ref={titleRef}
-                    value={draft.title}
-                    onChange={(event) =>
-                      onChange({ title: event.target.value })
-                    }
-                    onFocus={(event) => {
-                      if (draft.isNew) event.target.select();
-                    }}
-                    placeholder="Enter shift name"
-                    className="w-full text-h5 text-navy-900 outline-none placeholder:text-sandstone-500"
-                  />
-                  <div className="h-px w-full rounded-full bg-sandstone-800" />
-                </div>
+                {/* The position doubles as the popup's heading: it reads as
+                    a title and is picked in place, underlined by the rule
+                    from the design. */}
+                <PositionCombobox
+                  inputRef={titleRef}
+                  positions={positions}
+                  value={draft.position}
+                  onChange={(position) => onChange({ position })}
+                />
 
                 <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3 pb-3">
                   <dl className="flex flex-col gap-2 text-body2">
@@ -375,6 +371,19 @@ export default function ShiftPopup({
                       )}
                     </div>
                   )}
+
+                  <Field label="Notes" htmlFor="shift-notes">
+                    <textarea
+                      id="shift-notes"
+                      value={draft.notes}
+                      onChange={(event) =>
+                        onChange({ notes: event.target.value })
+                      }
+                      rows={2}
+                      maxLength={MAX_NOTES_LENGTH}
+                      className={`${fieldClassName} h-19 shrink-0 resize-none text-body1 text-navy-900 outline-none focus:border-navy-700`}
+                    />
+                  </Field>
                 </div>
               </div>
             ) : (
@@ -435,10 +444,17 @@ export default function ShiftPopup({
             )}
 
             <div className="flex items-center gap-2.5 p-3">
+              {/* Disabled until the shift has a position, as in the design */}
               <button
                 type="submit"
-                disabled={pending !== null}
-                className="h-9.5 flex-1 cursor-pointer rounded-lg bg-navy-900 px-3 py-2 text-body1 leading-5.5 text-white transition-colors hover:bg-navy-800 disabled:cursor-wait disabled:opacity-70"
+                disabled={!draft.position || pending !== null}
+                className={`h-9.5 flex-1 rounded-lg px-3 py-2 text-body1 leading-5.5 transition-colors ${
+                  !draft.position
+                    ? "cursor-not-allowed bg-navy-400 text-navy-900"
+                    : pending !== null
+                      ? "cursor-wait bg-navy-900 text-white opacity-70"
+                      : "cursor-pointer bg-navy-900 text-white hover:bg-navy-800"
+                }`}
               >
                 {pending === "save"
                   ? "Saving…"

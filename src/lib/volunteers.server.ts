@@ -2,6 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 import type { Prisma } from "@/generated/prisma/client";
+import { getPositionOptions } from "@/lib/positions.server";
 import { prisma } from "@/lib/prisma";
 import {
   ACCEPTED_HISTORY_LABELS,
@@ -101,16 +102,6 @@ function toRecord(
   };
 }
 
-/** Every position, alphabetically, for pickers and filters. */
-export async function getPositionOptions() {
-  if (!(await isSignedIn())) redirect("/login");
-
-  return prisma.position.findMany({
-    orderBy: { name: "asc" },
-    select: { id: true, name: true },
-  });
-}
-
 /**
  * Loads everything the volunteers table needs: all volunteers alphabetically,
  * and the position names to filter by. Redirects signed-out users to /login.
@@ -164,7 +155,8 @@ export async function getVolunteerProfile(
 
 export type ShiftHistoryEntry = {
   shiftId: string;
-  title: string;
+  /** The shift's position, which is also its title */
+  position: string;
   startTime: Date;
   endTime: Date;
   allDay: boolean;
@@ -226,7 +218,7 @@ export async function getVolunteerShiftHistory(
           shift: {
             select: {
               id: true,
-              title: true,
+              position: { select: { name: true } },
               startTime: true,
               endTime: true,
               allDay: true,
@@ -249,7 +241,7 @@ export async function getVolunteerShiftHistory(
   } of volunteer.assignments) {
     const entry: ShiftHistoryEntry = {
       shiftId: shift.id,
-      title: shift.title,
+      position: shift.position.name,
       startTime: shift.startTime,
       endTime: shift.endTime,
       allDay: shift.allDay,
@@ -331,7 +323,7 @@ export async function getShiftHistoryTableData(): Promise<{
       id,
       volunteerId: volunteer.id,
       volunteerName: volunteer.name,
-      position: shift.position?.name ?? null,
+      position: shift.position.name,
       startTime: shift.startTime,
       allDay: shift.allDay,
       statusLabel: historyStatusLabel(status, attendance),

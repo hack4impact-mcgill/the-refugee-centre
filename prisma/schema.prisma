@@ -49,7 +49,6 @@ enum ShiftLocation {
 model Shift {
   id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  title              String
   startTime          DateTime      @map("start_time") @db.Timestamptz(6)
   endTime            DateTime      @map("end_time") @db.Timestamptz(6)
   allDay             Boolean       @default(false) @map("all_day")
@@ -58,11 +57,13 @@ model Shift {
   requiredLanguages  Language[]    @map("required_languages")
   preferredLanguages Language[]    @map("preferred_languages")
   volunteersNeeded   Int           @default(1) @map("volunteers_needed")
-  positionId         String?       @map("position_id") @db.Uuid
+  notes              String?
+  positionId         String        @map("position_id") @db.Uuid
   // Null for a one-off shift. Deleting the series deletes its shifts.
   recurrenceId       String?       @map("recurrence_id") @db.Uuid
 
-  position    Position?         @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  // A position can't be deleted while shifts still use it.
+  position    Position          @relation(fields: [positionId], references: [id], onDelete: Restrict)
   recurrence  RecurringShift?   @relation(fields: [recurrenceId], references: [id], onDelete: Cascade)
   assignments ShiftAssignment[]
 
@@ -80,7 +81,7 @@ enum RecurrenceFrequency {
 }
 
 /// How a series of shifts repeats. Each shift in it is a full row in `shifts`
-/// with its own title, location, languages, etc.; this only holds the rule.
+/// with its own position, location, languages, etc.; this only holds the rule.
 model RecurringShift {
   id        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)

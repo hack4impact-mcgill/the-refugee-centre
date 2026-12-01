@@ -35,10 +35,7 @@ export function isEligible(
 ) {
   const accepted = assignments.filter(({ status }) => status === "ACCEPTED");
 
-  // A shift with no position has no candidates.
-  const isApproved =
-    shift.positionId !== null &&
-    volunteer.positionIds.includes(shift.positionId);
+  const isApproved = volunteer.positionIds.includes(shift.positionId);
   const isAvailable = shiftTimeRanges(shift, config.timeZone).every((range) =>
     isCovered(range, volunteer.availability),
   );

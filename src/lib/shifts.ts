@@ -7,12 +7,15 @@ import {
   type ShiftInput,
   type ShiftRecord,
 } from "@/lib/schemas/shift";
+import type { PositionOption } from "@/lib/schemas/position";
 
 /** The rule of the series a shift belongs to, as saved */
 export type SavedRecurrence = RepeatRule & { id: string };
 
 /** Saved in extendedProps */
 export type ShiftDetails = {
+  /** What the shift is for, also its title. Null until a new shift has one. */
+  position: PositionOption | null;
   location: ShiftLocation;
   /**
    * The Offsite address the user typed. Kept while switching to TRC or Remote
@@ -22,21 +25,26 @@ export type ShiftDetails = {
   requiredLanguages: Language[];
   preferredLanguages: Language[];
   volunteersNeeded: number;
+  notes: string;
   recurrence: SavedRecurrence | null;
 };
 
 export const EMPTY_SHIFT_DETAILS: ShiftDetails = {
+  position: null,
   location: "TRC",
   address: "",
   requiredLanguages: [],
   preferredLanguages: [],
   volunteersNeeded: 1,
+  notes: "",
   recurrence: null,
 };
 
+/** What the calendar shows for a new shift until it has a position */
+export const UNTITLED_SHIFT = "New shift";
+
 export type ShiftDraft = ShiftDetails & {
   id: string;
-  title: string;
   start: Date;
   end: Date;
   allDay: boolean;
@@ -48,14 +56,24 @@ export type ShiftDraft = ShiftDetails & {
   savedStart: Date | null;
 };
 
-export function inputOf(draft: ShiftDraft): ShiftInput {
+/** The calendar title of a shift being edited */
+export function titleOf(draft: ShiftDraft) {
+  return draft.position?.name ?? UNTITLED_SHIFT;
+}
+
+/** The request body for a draft, which can only be saved with a `position` */
+export function inputOf(
+  draft: ShiftDraft,
+  position: PositionOption,
+): ShiftInput {
   return {
+    positionId: position.id,
     location: draft.location,
     address: addressFor(draft.location, draft.address) ?? "",
     requiredLanguages: draft.requiredLanguages,
     preferredLanguages: draft.preferredLanguages,
     volunteersNeeded: draft.volunteersNeeded,
-    title: draft.title.trim() || "Untitled shift",
+    notes: draft.notes,
     startTime: draft.start.toISOString(),
     endTime: draft.end.toISOString(),
     allDay: draft.allDay,
@@ -74,12 +92,14 @@ export type ShiftEvent = EventInput & {
 export function eventOf(shift: ShiftRecord): ShiftEvent {
   const { recurrence } = shift;
   const details: ShiftDetails = {
+    position: shift.position,
     location: shift.location,
     // TRC's address is fixed, so only an Offsite one is worth editing.
     address: shift.location === "Offsite" ? (shift.address ?? "") : "",
     requiredLanguages: shift.requiredLanguages,
     preferredLanguages: shift.preferredLanguages,
     volunteersNeeded: shift.volunteersNeeded,
+    notes: shift.notes ?? "",
     recurrence: recurrence && {
       id: recurrence.id,
       frequency: recurrence.frequency,
@@ -91,7 +111,7 @@ export function eventOf(shift: ShiftRecord): ShiftEvent {
   };
   return {
     id: shift.id,
-    title: shift.title,
+    title: shift.position.name,
     start: shift.startTime,
     end: shift.endTime,
     allDay: shift.allDay,
@@ -245,11 +265,13 @@ export function shiftEventClass(id: string) {
 /** Get draft popup extra fields (not from FullCalendar) */
 export function detailsOf(draft: ShiftDraft): ShiftDetails {
   return {
+    position: draft.position,
     location: draft.location,
     address: draft.address,
     requiredLanguages: draft.requiredLanguages,
     preferredLanguages: draft.preferredLanguages,
     volunteersNeeded: draft.volunteersNeeded,
+    notes: draft.notes,
     recurrence: draft.recurrence,
   };
 }

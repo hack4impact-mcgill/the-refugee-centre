@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getPositionOptions } from "@/lib/volunteers.server";
+import { getPositionOptions } from "@/lib/positions.server";
 import VolunteerForm from "../volunteer-form";
 
 export const metadata: Metadata = {

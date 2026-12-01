@@ -24,7 +24,7 @@ function ShiftList({ shifts }: { shifts: ShiftHistoryEntry[] }) {
       {shifts.map((shift) => (
         <li key={shift.shiftId} className="flex flex-col px-4 py-3">
           <span className="truncate text-body1 text-navy-900">
-            {shift.title}
+            {shift.position}
           </span>
           <span className="text-body2 text-sandstone-600">
             {formatShiftWhen(shift)}

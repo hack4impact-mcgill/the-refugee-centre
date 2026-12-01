@@ -27,8 +27,23 @@ import type { Recurrence, SeriesScope, ShiftFields } from "@/lib/schemas/shift";
 
 type Tx = Prisma.TransactionClient;
 
-/** A request that can't be applied, e.g. an end date too far out (a 400) */
-export class SeriesError extends Error {}
+/**
+ * A request that can't be applied, e.g. an unknown position or an end date
+ * too far out (a 400)
+ */
+export class InvalidShiftError extends Error {}
+
+/**
+ * Throws an `InvalidShiftError` when `positionId` isn't a position, rather than
+ * letting the foreign key fail the write (a 500).
+ */
+async function checkPosition(tx: Tx, positionId: string) {
+  const position = await tx.position.findUnique({
+    where: { id: positionId },
+    select: { id: true },
+  });
+  if (!position) throw new InvalidShiftError("That position doesn't exist.");
+}
 
 /**
  * An edit that would remove shifts volunteers were offered, sent without
@@ -69,13 +84,14 @@ async function removeShifts(
 
 /** What the API returns for each shift */
 export const shiftInclude = {
+  position: { select: { id: true, name: true } },
   recurrence: true,
 } satisfies Prisma.ShiftInclude;
 
 /** The columns each shift in a series has its own copy of */
 function fieldsOf(shift: Shift): ShiftFields {
   return {
-    title: shift.title,
+    positionId: shift.positionId,
     startTime: shift.startTime,
     endTime: shift.endTime,
     allDay: shift.allDay,
@@ -84,6 +100,7 @@ function fieldsOf(shift: Shift): ShiftFields {
     requiredLanguages: shift.requiredLanguages,
     preferredLanguages: shift.preferredLanguages,
     volunteersNeeded: shift.volunteersNeeded,
+    notes: shift.notes,
   };
 }
 
@@ -116,7 +133,6 @@ async function copyShift(
     data: dates.map((date) => ({
       ...fields,
       ...timesOnDate(fields, date),
-      positionId: template.positionId,
       recurrenceId,
     })),
   });
@@ -129,7 +145,7 @@ async function copyShift(
 async function startSeries(tx: Tx, anchor: Shift, rule: Recurrence) {
   const first = plainDateOf(anchor.startTime);
   const problem = endDateProblem(first, rule.endDate);
-  if (problem) throw new SeriesError(problem);
+  if (problem) throw new InvalidShiftError(problem);
 
   const series = await tx.recurringShift.create({
     data: ruleData(rule, first),
@@ -144,6 +160,7 @@ async function startSeries(tx: Tx, anchor: Shift, rule: Recurrence) {
 /** Creates a shift, and the rest of its series when `rule` is given */
 export function createShift(fields: ShiftFields, rule?: Recurrence) {
   return prisma.$transaction(async (tx) => {
+    await checkPosition(tx, fields.positionId);
     const shift = await tx.shift.create({ data: fields });
     if (rule) await startSeries(tx, shift, rule);
     return tx.shift.findUniqueOrThrow({
@@ -255,7 +272,7 @@ async function changeEndDate(
   const problem =
     endDateProblem(start, endDate) ??
     endDateProblem(plainDateOf(edited.startTime), endDate);
-  if (problem) throw new SeriesError(problem);
+  if (problem) throw new InvalidShiftError(problem);
 
   const oldEnd = fromDbDate(series.endDate);
   const newEnd = fromDbDate(endDate);
@@ -323,7 +340,7 @@ async function changeRule(
 
   // Already refused by `scopeProblem`; narrows `scope` for TypeScript.
   if (scope === "this") {
-    throw new SeriesError(
+    throw new InvalidShiftError(
       "Changing how shifts repeat applies to this and following shifts, or all of them.",
     );
   }
@@ -348,7 +365,7 @@ async function changeRule(
   );
   if (rule) {
     const problem = endDateProblem(anchorDate, rule.endDate);
-    if (problem) throw new SeriesError(problem);
+    if (problem) throw new InvalidShiftError(problem);
   }
 
   // The shifts in scope, matched to the new rule's dates by the date they're
@@ -481,6 +498,9 @@ export function updateShift(
       include: shiftInclude,
     });
     if (!current) return null;
+    if (fields.positionId !== current.positionId) {
+      await checkPosition(tx, fields.positionId);
+    }
 
     if (current.recurrence) {
       const problem = scopeProblem(
@@ -490,7 +510,7 @@ export function updateShift(
         scope,
         rule,
       );
-      if (problem) throw new SeriesError(problem);
+      if (problem) throw new InvalidShiftError(problem);
     }
 
     let resultId = id;

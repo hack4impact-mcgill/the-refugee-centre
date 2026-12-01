@@ -5,6 +5,7 @@ import {
   RecurrenceFrequency,
   ShiftLocation,
 } from "@/generated/prisma/enums";
+import type { PositionOption } from "@/lib/schemas/position";
 
 /** An ISO date string with a timezone (e.g. from `toISOString()`), as a Date. */
 const isoDate = z.iso
@@ -31,9 +32,12 @@ export const shiftRangeSchema = z.object({ start: isoDate, end: isoDate });
 
 export const MAX_VOLUNTEERS_NEEDED = 50;
 
+export const MAX_NOTES_LENGTH = 2000;
+
 /** A shift's own columns, as POST and PATCH accept them */
 const shiftFields = z.object({
-  title: z.string().trim().min(1, "title is required"),
+  // The position is also the shift's title.
+  positionId: z.uuid("positionId must be a position's id"),
   startTime: isoDate,
   endTime: isoDate,
   allDay: z.boolean(),
@@ -47,6 +51,13 @@ const shiftFields = z.object({
   requiredLanguages: z.array(z.enum(Language)),
   preferredLanguages: z.array(z.enum(Language)),
   volunteersNeeded: z.int().min(1).max(MAX_VOLUNTEERS_NEEDED).default(1),
+  // Blank or missing is stored as null.
+  notes: z
+    .string()
+    .trim()
+    .max(MAX_NOTES_LENGTH)
+    .optional()
+    .transform((notes) => notes || null),
 });
 
 /** How a new or changed series repeats */
@@ -109,7 +120,11 @@ export type SeriesScope = z.infer<typeof seriesScopeSchema>;
 /** JSON turns Dates into ISO strings */
 type Serialized<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] };
 
-/** A shift as the API returns it (dates as ISO strings), with its series' rule */
+/**
+ * A shift as the API returns it (dates as ISO strings), with its position and
+ * its series' rule
+ */
 export type ShiftRecord = Serialized<Shift> & {
+  position: PositionOption;
   recurrence: Serialized<RecurringShift> | null;
 };

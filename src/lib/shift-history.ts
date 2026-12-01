@@ -8,8 +8,8 @@ export type ShiftHistoryRow = {
   id: string;
   volunteerId: string;
   volunteerName: string;
-  /** The shift's position; null when the shift has none. */
-  position: string | null;
+  /** The shift's position */
+  position: string;
   startTime: Date;
   allDay: boolean;
   statusLabel: string;
