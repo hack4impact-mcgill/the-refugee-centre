@@ -20,6 +20,7 @@ import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
 import { Language, ShiftLocation } from "@/generated/prisma/enums";
 import {
+  MAX_NOTES_LENGTH,
   MAX_VOLUNTEERS_NEEDED,
   TRC_ADDRESS,
   type SeriesScope,
@@ -102,19 +103,11 @@ export default function ShiftPopup({
   // For a shift in a series, saving or deleting first asks which shifts of
   // the series it applies to.
   const [confirming, setConfirming] = useState<"save" | "delete" | null>(null);
-  // Set when saving a shift that has no position yet
-  const [positionMissing, setPositionMissing] = useState(false);
 
   const { id, start, end } = draft;
   const inSeries = !draft.isNew && draft.recurrence !== null;
 
   function save() {
-    if (!draft.position) {
-      setPositionMissing(true);
-      setTab("info");
-      requestAnimationFrame(() => titleRef.current?.focus());
-      return;
-    }
     if (inSeries) setConfirming("save");
     else onSave("this");
   }
@@ -262,13 +255,7 @@ export default function ShiftPopup({
                   inputRef={titleRef}
                   positions={positions}
                   value={draft.position}
-                  onChange={(position) => {
-                    setPositionMissing(false);
-                    onChange({ position });
-                  }}
-                  error={
-                    positionMissing ? "Choose a position for this shift." : null
-                  }
+                  onChange={(position) => onChange({ position })}
                 />
 
                 <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3 pb-3">
@@ -384,6 +371,19 @@ export default function ShiftPopup({
                       )}
                     </div>
                   )}
+
+                  <Field label="Notes" htmlFor="shift-notes">
+                    <textarea
+                      id="shift-notes"
+                      value={draft.notes}
+                      onChange={(event) =>
+                        onChange({ notes: event.target.value })
+                      }
+                      rows={2}
+                      maxLength={MAX_NOTES_LENGTH}
+                      className={`${fieldClassName} h-19 shrink-0 resize-none text-body1 text-navy-900 outline-none focus:border-navy-700`}
+                    />
+                  </Field>
                 </div>
               </div>
             ) : (
@@ -444,10 +444,17 @@ export default function ShiftPopup({
             )}
 
             <div className="flex items-center gap-2.5 p-3">
+              {/* Disabled until the shift has a position, as in the design */}
               <button
                 type="submit"
-                disabled={pending !== null}
-                className="h-9.5 flex-1 cursor-pointer rounded-lg bg-navy-900 px-3 py-2 text-body1 leading-5.5 text-white transition-colors hover:bg-navy-800 disabled:cursor-wait disabled:opacity-70"
+                disabled={!draft.position || pending !== null}
+                className={`h-9.5 flex-1 rounded-lg px-3 py-2 text-body1 leading-5.5 transition-colors ${
+                  !draft.position
+                    ? "cursor-not-allowed bg-navy-400 text-navy-900"
+                    : pending !== null
+                      ? "cursor-wait bg-navy-900 text-white opacity-70"
+                      : "cursor-pointer bg-navy-900 text-white hover:bg-navy-800"
+                }`}
               >
                 {pending === "save"
                   ? "Saving…"

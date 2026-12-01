@@ -32,6 +32,8 @@ export const shiftRangeSchema = z.object({ start: isoDate, end: isoDate });
 
 export const MAX_VOLUNTEERS_NEEDED = 50;
 
+export const MAX_NOTES_LENGTH = 2000;
+
 /** A shift's own columns, as POST and PATCH accept them */
 const shiftFields = z.object({
   // The position is also the shift's title.
@@ -49,6 +51,13 @@ const shiftFields = z.object({
   requiredLanguages: z.array(z.enum(Language)),
   preferredLanguages: z.array(z.enum(Language)),
   volunteersNeeded: z.int().min(1).max(MAX_VOLUNTEERS_NEEDED).default(1),
+  // Blank or missing is stored as null.
+  notes: z
+    .string()
+    .trim()
+    .max(MAX_NOTES_LENGTH)
+    .optional()
+    .transform((notes) => notes || null),
 });
 
 /** How a new or changed series repeats */

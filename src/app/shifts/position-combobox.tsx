@@ -62,15 +62,12 @@ export default function PositionCombobox({
   positions,
   value,
   onChange,
-  error,
   inputRef,
 }: {
   /** Every position, alphabetically */
   positions: PositionOption[];
   value: PositionOption | null;
   onChange: (position: PositionOption) => void;
-  /** Shown under the field, e.g. when saving without a position */
-  error?: string | null;
   /** The text field, for the popup to focus */
   inputRef: RefObject<HTMLInputElement | null>;
 }) {
@@ -99,7 +96,6 @@ export default function PositionCombobox({
     ...(typed && !exists ? [{ kind: "create", name: typed } as const] : []),
   ];
   const active = open ? items[activeIndex] : undefined;
-  const message = createError ?? error ?? null;
 
   // Keep the highlighted row in view while moving through a long list.
   useEffect(() => {
@@ -179,7 +175,7 @@ export default function PositionCombobox({
   }
 
   return (
-    <div className="flex flex-col gap-1 px-3 pt-4 pb-3">
+    <div className="flex flex-col gap-1 px-3 pt-6 pb-3">
       <div className="relative flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <label className="sr-only" htmlFor={inputId}>
@@ -193,8 +189,8 @@ export default function PositionCombobox({
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={active ? optionId(activeIndex) : undefined}
-            aria-invalid={message ? true : undefined}
-            aria-describedby={message ? errorId : undefined}
+            aria-invalid={createError ? true : undefined}
+            aria-describedby={createError ? errorId : undefined}
             autoComplete="off"
             value={query ?? value?.name ?? ""}
             onChange={(event) => {
@@ -233,11 +229,11 @@ export default function PositionCombobox({
           </button>
         </div>
         <div
-          className={`h-px w-full rounded-full ${message ? "bg-red-700" : "bg-sandstone-800"}`}
+          className={`h-px w-full rounded-full ${createError ? "bg-red-700" : "bg-sandstone-800"}`}
         />
 
         {open && (
-          <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-clip rounded-lg border border-sandstone-300 bg-white shadow-[-4px_4px_10px_0_rgba(0,0,0,0.1)]">
+          <div className="absolute inset-x-0 top-full z-20 overflow-clip rounded-lg border border-sandstone-300 bg-white py-1 shadow-[0_8px_20px_0_rgba(22,52,69,0.16)]">
             {items.length ? (
               <ul
                 id={listId}
@@ -247,7 +243,7 @@ export default function PositionCombobox({
               >
                 {items.map((item, index) => {
                   const isActive = index === activeIndex;
-                  const rowClassName = `flex cursor-pointer items-center gap-3 px-3.5 py-2.5 text-body1 text-navy-900 ${
+                  const rowClassName = `flex h-9.5 cursor-pointer items-center gap-3 px-3 py-2 text-body1 text-navy-900 ${
                     isActive ? "bg-sandstone-200" : ""
                   }`;
                   // mousedown would blur the field and close the list first.
@@ -302,7 +298,7 @@ export default function PositionCombobox({
                 })}
               </ul>
             ) : (
-              <p className="px-3.5 py-2.5 text-body2 text-sandstone-600">
+              <p className="flex h-9.5 items-center px-3 py-2 text-body2 text-sandstone-600">
                 No positions yet. Type a name to create one.
               </p>
             )}
@@ -310,9 +306,9 @@ export default function PositionCombobox({
         )}
       </div>
 
-      {message && (
+      {createError && (
         <p id={errorId} role="alert" className="text-caption text-red-700">
-          {message}
+          {createError}
         </p>
       )}
     </div>

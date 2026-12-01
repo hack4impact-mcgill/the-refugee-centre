@@ -57,6 +57,7 @@ model Shift {
   requiredLanguages  Language[]    @map("required_languages")
   preferredLanguages Language[]    @map("preferred_languages")
   volunteersNeeded   Int           @default(1) @map("volunteers_needed")
+  notes              String?
   positionId         String        @map("position_id") @db.Uuid
   // Null for a one-off shift. Deleting the series deletes its shifts.
   recurrenceId       String?       @map("recurrence_id") @db.Uuid

@@ -100,6 +100,7 @@ function fieldsOf(shift: Shift): ShiftFields {
     requiredLanguages: shift.requiredLanguages,
     preferredLanguages: shift.preferredLanguages,
     volunteersNeeded: shift.volunteersNeeded,
+    notes: shift.notes,
   };
 }
 

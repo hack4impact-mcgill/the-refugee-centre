@@ -25,6 +25,7 @@ export type ShiftDetails = {
   requiredLanguages: Language[];
   preferredLanguages: Language[];
   volunteersNeeded: number;
+  notes: string;
   recurrence: SavedRecurrence | null;
 };
 
@@ -35,6 +36,7 @@ export const EMPTY_SHIFT_DETAILS: ShiftDetails = {
   requiredLanguages: [],
   preferredLanguages: [],
   volunteersNeeded: 1,
+  notes: "",
   recurrence: null,
 };
 
@@ -71,6 +73,7 @@ export function inputOf(
     requiredLanguages: draft.requiredLanguages,
     preferredLanguages: draft.preferredLanguages,
     volunteersNeeded: draft.volunteersNeeded,
+    notes: draft.notes,
     startTime: draft.start.toISOString(),
     endTime: draft.end.toISOString(),
     allDay: draft.allDay,
@@ -96,6 +99,7 @@ export function eventOf(shift: ShiftRecord): ShiftEvent {
     requiredLanguages: shift.requiredLanguages,
     preferredLanguages: shift.preferredLanguages,
     volunteersNeeded: shift.volunteersNeeded,
+    notes: shift.notes ?? "",
     recurrence: recurrence && {
       id: recurrence.id,
       frequency: recurrence.frequency,
@@ -267,6 +271,7 @@ export function detailsOf(draft: ShiftDraft): ShiftDetails {
     requiredLanguages: draft.requiredLanguages,
     preferredLanguages: draft.preferredLanguages,
     volunteersNeeded: draft.volunteersNeeded,
+    notes: draft.notes,
     recurrence: draft.recurrence,
   };
 }
