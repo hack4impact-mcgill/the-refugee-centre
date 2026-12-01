@@ -99,7 +99,13 @@ model RecurringShift {
   @@map("recurring_shifts")
 }
 
+/// Where a volunteer's place on a shift stands.
 enum AssignmentStatus {
+  /// An admin assigned the volunteer to the shift, but the email offering it
+  /// hasn't been sent, so the volunteer doesn't know yet. Not an offer.
+  ASSIGNED
+  /// The email offering the shift was sent (see `sentAt`) and the volunteer
+  /// hasn't replied yet.
   PENDING
   ACCEPTED
   REJECTED
@@ -124,8 +130,10 @@ model ShiftAssignment {
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   volunteerId String           @map("volunteer_id") @db.Uuid
   shiftId     String           @map("shift_id") @db.Uuid
-  status      AssignmentStatus @default(PENDING)
+  status      AssignmentStatus @default(ASSIGNED)
   attendance  Attendance       @default(UNMARKED)
+  /// When the offer email was sent, which moves the status from ASSIGNED to
+  /// PENDING. Null while ASSIGNED.
   sentAt      DateTime?        @map("sent_at") @db.Timestamptz(6)
   respondedAt DateTime?        @map("responded_at") @db.Timestamptz(6)
 

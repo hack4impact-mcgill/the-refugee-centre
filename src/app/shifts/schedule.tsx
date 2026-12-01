@@ -43,6 +43,7 @@ import type {
   ShiftRecord,
 } from "@/lib/schemas/shift";
 import type { PositionOption } from "@/lib/schemas/position";
+import type { VolunteerOption } from "@/lib/assignments";
 import ShiftPopup from "./shift-popup";
 
 import "@fullcalendar/react/skeleton.css";
@@ -95,6 +96,12 @@ class ConfirmationNeeded extends Error {
   }
 }
 
+/**
+ * The server refused the change (a 400), e.g. fewer volunteers than are
+ * assigned. The message says why.
+ */
+class ShiftRejected extends Error {}
+
 async function saveShift(
   input: ShiftInput,
   id?: string,
@@ -108,6 +115,10 @@ async function saveShift(
   if (response.status === 409) {
     const body: ConfirmationRequired = await response.json();
     throw new ConfirmationNeeded(body.affectedVolunteers);
+  }
+  if (response.status === 400) {
+    const body: { error?: string } = await response.json().catch(() => ({}));
+    throw new ShiftRejected(body.error ?? "The shift couldn't be saved.");
   }
   if (!response.ok) throw new Error(await response.text());
   return eventOf(await response.json());
@@ -186,12 +197,15 @@ function confirmationText({
 
 export default function Schedule({
   positions,
+  volunteers,
 }: {
   /**
    * Every position, alphabetically. Adding one from the popup revalidates
    * the page, which passes the new list down.
    */
   positions: PositionOption[];
+  /** Every volunteer, alphabetically, for assigning to shifts */
+  volunteers: VolunteerOption[];
 }) {
   const calendar = useCalendarController();
   const todayButton = calendar.getButtonState().today;
@@ -348,6 +362,28 @@ export default function Schedule({
     );
   }
 
+  /**
+   * After assigning volunteers to the open shift raised its preferred number
+   * on the server, raises it on the calendar and in the draft too.
+   */
+  function handleAssignmentsSaved(id: string, volunteersNeeded: number) {
+    setShifts((current) =>
+      current.map((shift) =>
+        shift.id === id
+          ? {
+              ...shift,
+              extendedProps: { ...shift.extendedProps, volunteersNeeded },
+            }
+          : shift,
+      ),
+    );
+    setDraft((current) =>
+      current?.id === id && current.volunteersNeeded < volunteersNeeded
+        ? { ...current, volunteersNeeded }
+        : current,
+    );
+  }
+
   function dropShift(id: string) {
     setShifts((current) => current.filter((shift) => shift.id !== id));
   }
@@ -412,7 +448,11 @@ export default function Schedule({
       }
       console.error(err);
       setConfirming(null);
-      setError("Couldn't save the shift. Try again.");
+      setError(
+        err instanceof ShiftRejected
+          ? err.message
+          : "Couldn't save the shift. Try again.",
+      );
     } finally {
       setPending(null);
     }
@@ -596,6 +636,10 @@ export default function Schedule({
           key={draft.id}
           draft={draft}
           positions={positions}
+          volunteers={volunteers}
+          onAssignmentsSaved={(volunteersNeeded) =>
+            handleAssignmentsSaved(draft.id, volunteersNeeded)
+          }
           onChange={(patch) =>
             setDraft((current) =>
               current ? { ...current, ...patch } : current,

@@ -8,7 +8,10 @@ import type {
 } from "./types";
 
 /** Back-to-back windows count as one, so 9-11 and 11-13 cover a 10-12 shift. */
-function isCovered(range: AvailabilityWindow, windows: AvailabilityWindow[]) {
+export function isCovered(
+  range: AvailabilityWindow,
+  windows: AvailabilityWindow[],
+) {
   let reach = range.startMinute;
   for (const window of windows
     .filter(({ day }) => day === range.day)
@@ -49,8 +52,10 @@ export function isEligible(
       assignment.shift.startTime < shift.endTime &&
       shift.startTime < assignment.shift.endTime,
   );
+  // An ASSIGNED volunteer is about to be sent an offer, so counts as one.
   const hasPendingOffer = assignments.some(
-    ({ shiftId, status }) => shiftId !== shift.id && status === "PENDING",
+    ({ shiftId, status }) =>
+      shiftId !== shift.id && (status === "PENDING" || status === "ASSIGNED"),
   );
   const shiftsThatWeek = accepted.filter((assignment) =>
     isSameWeek(assignment.shift.startTime, shift.startTime, config.timeZone),

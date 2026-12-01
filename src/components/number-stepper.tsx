@@ -13,6 +13,7 @@ export default function NumberStepper({
   min,
   max,
   onChange,
+  onBelowMin,
 }: {
   id: string;
   /** What one unit is, for the buttons' labels (e.g. "volunteer") */
@@ -21,8 +22,16 @@ export default function NumberStepper({
   min: number;
   max: number;
   onChange: (value: number) => void;
+  /**
+   * Called when going below `min` is tried, e.g. to explain why. With it,
+   * the − button stays enabled at `min` so the attempt can be made.
+   */
+  onBelowMin?: () => void;
 }) {
-  const clamp = (next: number) => Math.min(max, Math.max(min, next));
+  const clamp = (next: number) => {
+    if (next < min) onBelowMin?.();
+    return Math.min(max, Math.max(min, next));
+  };
 
   return (
     <div className="flex items-center gap-2">
@@ -30,8 +39,11 @@ export default function NumberStepper({
         type="button"
         aria-label={`One less ${label}`}
         aria-controls={id}
-        disabled={value <= min}
-        onClick={() => onChange(clamp(value - 1))}
+        disabled={value <= min && !onBelowMin}
+        onClick={() => {
+          const next = clamp(value - 1);
+          if (next < value) onChange(next);
+        }}
         className={stepButtonClassName}
       >
         <BsDash aria-hidden className="size-5" />

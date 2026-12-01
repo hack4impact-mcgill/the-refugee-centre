@@ -6,6 +6,7 @@ import {
   type Shift,
 } from "@/generated/prisma/client";
 import { Temporal } from "temporal-polyfill";
+import { ACTIVE_STATUSES } from "@/lib/assignments";
 import { prisma } from "@/lib/prisma";
 import {
   clockTimes,
@@ -480,6 +481,33 @@ function scopeProblem(
 }
 
 /**
+ * Throws an `InvalidShiftError` when any shift `where` matches now needs fewer
+ * volunteers than are assigned to it, offered it or have accepted it.
+ */
+async function checkVolunteersNeeded(tx: Tx, where: Prisma.ShiftWhereInput) {
+  const shifts = await tx.shift.findMany({
+    where,
+    select: {
+      volunteersNeeded: true,
+      _count: {
+        select: {
+          assignments: { where: { status: { in: [...ACTIVE_STATUSES] } } },
+        },
+      },
+    },
+  });
+  const short = shifts.find(
+    ({ volunteersNeeded, _count }) => _count.assignments > volunteersNeeded,
+  );
+  if (short) {
+    const count = short._count.assignments;
+    throw new InvalidShiftError(
+      `${count} ${count === 1 ? "volunteer is" : "volunteers are"} assigned to this shift, so it needs at least ${count}.`,
+    );
+  }
+}
+
+/**
  * Edits a shift, and the other shifts in `scope` when it's part of a series.
  * `rule` is undefined when the repeat rule didn't change. Returns null when
  * the shift doesn't exist. Throws `ConfirmationRequiredError` when a rule
@@ -520,6 +548,15 @@ export function updateShift(
       await updateSeries(tx, current, current.recurrence, fields, scope);
     } else {
       await tx.shift.update({ where: { id }, data: fields });
+    }
+
+    if (fields.volunteersNeeded < current.volunteersNeeded) {
+      await checkVolunteersNeeded(
+        tx,
+        current.recurrence && scope !== "this"
+          ? { recurrenceId: current.recurrence.id }
+          : { id: resultId },
+      );
     }
 
     return tx.shift.findUniqueOrThrow({

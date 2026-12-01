@@ -10,6 +10,7 @@ import {
   historyStatusLabel,
   NOT_ACCEPTED_HISTORY_LABELS,
   type ShiftHistoryRow,
+  wasOffered,
 } from "@/lib/shift-history";
 import { isSignedIn } from "@/lib/supabase/server";
 import {
@@ -55,6 +56,7 @@ type ShiftCountsOf = (volunteerId: string) => ShiftCounts;
  * The counts measure reliability, not activity, so some offers on purpose fall
  * in none of them: excused and Not Marked shifts, accepted shifts that haven't
  * started, and offers still awaiting a reply for shifts that haven't started.
+ * Assignments whose offer hasn't been sent (ASSIGNED) aren't offers at all.
  * A volunteer whose offers are all of those shows 0 / 0 / 0, though their shift
  * history page lists every offer.
  */
@@ -65,7 +67,12 @@ async function countShifts(
     by: ["volunteerId", "status", "attendance"],
     where: {
       ...where,
-      NOT: { status: "PENDING", shift: { startTime: { gt: new Date() } } },
+      AND: [
+        { status: { not: "ASSIGNED" } },
+        {
+          NOT: { status: "PENDING", shift: { startTime: { gt: new Date() } } },
+        },
+      ],
     },
     _count: { _all: true },
   });
@@ -191,7 +198,8 @@ const UPCOMING_LABELS = {
 } as const;
 
 /**
- * Every shift a volunteer was offered, in three groups. Shifts that haven't
+ * Every shift a volunteer was offered, in three groups. Assignments whose
+ * offer hasn't been sent yet (ASSIGNED) are left out. Shifts that haven't
  * started are Upcoming while accepted or awaiting a reply; the rest are labelled
  * as on the History page. A pending offer for a shift that has started counts
  * as not accepted, since the shift went ahead without a reply. Empty sections
@@ -238,7 +246,7 @@ export async function getVolunteerShiftHistory(
     attendance,
     respondedAt,
     shift,
-  } of volunteer.assignments) {
+  } of volunteer.assignments.filter(wasOffered)) {
     const entry: ShiftHistoryEntry = {
       shiftId: shift.id,
       position: shift.position.name,
@@ -284,7 +292,7 @@ export async function getVolunteerShiftHistory(
 
 /**
  * Loads everything the History page needs: every shift offer whose shift has
- * started, newest shift first, and the position names to filter by. Redirects
+ * started (not ASSIGNED ones, which were never sent), newest shift first, and the position names to filter by. Redirects
  * signed-out users to /login.
  */
 export async function getShiftHistoryTableData(): Promise<{
@@ -319,16 +327,18 @@ export async function getShiftHistoryTableData(): Promise<{
   ]);
 
   return {
-    rows: assignments.map(({ id, status, attendance, volunteer, shift }) => ({
-      id,
-      volunteerId: volunteer.id,
-      volunteerName: volunteer.name,
-      position: shift.position.name,
-      startTime: shift.startTime,
-      allDay: shift.allDay,
-      statusLabel: historyStatusLabel(status, attendance),
-      hours: attendedHours(shift, attendance),
-    })),
+    rows: assignments
+      .filter(wasOffered)
+      .map(({ id, status, attendance, volunteer, shift }) => ({
+        id,
+        volunteerId: volunteer.id,
+        volunteerName: volunteer.name,
+        position: shift.position.name,
+        startTime: shift.startTime,
+        allDay: shift.allDay,
+        statusLabel: historyStatusLabel(status, attendance),
+        hours: attendedHours(shift, attendance),
+      })),
     positionNames: positions.map(({ name }) => name),
   };
 }
