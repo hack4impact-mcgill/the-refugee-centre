@@ -8,7 +8,7 @@ import {
 import {
   ConfirmationRequiredError,
   deleteShift,
-  SeriesError,
+  InvalidShiftError,
   updateShift,
 } from "@/lib/shift-series";
 import { isSignedIn, unauthorized } from "@/lib/supabase/server";
@@ -63,7 +63,7 @@ export async function PATCH(
     if (!shift) return Response.json(NOT_FOUND, { status: 404 });
     return Response.json(shift);
   } catch (err) {
-    if (err instanceof SeriesError) {
+    if (err instanceof InvalidShiftError) {
       return Response.json({ error: err.message }, { status: 400 });
     }
     if (err instanceof ConfirmationRequiredError) {

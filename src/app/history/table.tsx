@@ -40,7 +40,7 @@ const buildColumns = (
   {
     label: "Position",
     width: "w-[214px]",
-    render: (r) => r.position ?? "—",
+    render: (r) => r.position,
     sortValue: (r) => r.position,
     filter: filterFor("position", positionNames),
   },
@@ -75,8 +75,7 @@ function matchesFilters(
     !nameQuery || row.volunteerName.toLowerCase().includes(nameQuery);
   // A row matches a field when it has any of the selected values.
   const matchesPosition =
-    filters.position.length === 0 ||
-    (row.position !== null && filters.position.includes(row.position));
+    filters.position.length === 0 || filters.position.includes(row.position);
   const matchesStatus =
     filters.status.length === 0 || filters.status.includes(row.statusLabel);
 

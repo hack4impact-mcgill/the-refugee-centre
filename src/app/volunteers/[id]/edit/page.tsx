@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import {
-  getPositionOptions,
-  getVolunteerProfile,
-} from "@/lib/volunteers.server";
+import { getPositionOptions } from "@/lib/positions.server";
+import { getVolunteerProfile } from "@/lib/volunteers.server";
 import VolunteerForm from "../../volunteer-form";
 
 export const metadata: Metadata = {

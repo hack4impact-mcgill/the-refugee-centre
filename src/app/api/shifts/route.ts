@@ -2,7 +2,11 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createShiftSchema, shiftRangeSchema } from "@/lib/schemas/shift";
-import { createShift, SeriesError, shiftInclude } from "@/lib/shift-series";
+import {
+  createShift,
+  InvalidShiftError,
+  shiftInclude,
+} from "@/lib/shift-series";
 import { isSignedIn, unauthorized } from "@/lib/supabase/server";
 
 /** Lists the shifts overlapping `?start=…&end=…` (ISO dates). */
@@ -49,7 +53,7 @@ export async function POST(request: NextRequest) {
     const shift = await createShift(fields, recurrence);
     return Response.json(shift, { status: 201 });
   } catch (err) {
-    if (err instanceof SeriesError) {
+    if (err instanceof InvalidShiftError) {
       return Response.json({ error: err.message }, { status: 400 });
     }
     throw err;

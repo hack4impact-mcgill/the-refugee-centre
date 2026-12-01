@@ -10,6 +10,9 @@ export const positionNameSchema = z
   // The duplicate check uses ILIKE, where these are wildcards or escapes.
   .regex(/^[^%_\\]*$/, "Names can't contain %, _ or \\.");
 
+/** A position as pickers and filters list it */
+export type PositionOption = { id: string; name: string };
+
 export type PositionRecord = {
   id: string;
   name: string;

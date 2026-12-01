@@ -64,29 +64,29 @@ INSERT INTO volunteer_availability (volunteer_id, day, start_minute, end_minute)
   ('5eed0000-0000-4000-8000-000000000106', 'THURSDAY', 780, 960);
 
 -- Past shifts (October 2026, Montreal time) so they don't crowd the calendar
-INSERT INTO shifts (id, title, start_time, end_time, required_languages, preferred_languages, position_id)
-SELECT s.id::uuid, s.title, s.start_time::timestamptz, s.end_time::timestamptz,
+INSERT INTO shifts (id, start_time, end_time, required_languages, preferred_languages, position_id)
+SELECT s.id::uuid, s.start_time::timestamptz, s.end_time::timestamptz,
        s.required_languages::language[], ARRAY[]::language[], p.id
 FROM (VALUES
-  ('5eed0000-0000-4000-8000-000000000201', 'Front desk', '2026-10-05 09:00-04', '2026-10-05 12:00-04', '{}', 'Receptionist'),
-  ('5eed0000-0000-4000-8000-000000000202', 'Portal workshop', '2026-10-07 13:00-04', '2026-10-07 16:00-04', '{}', 'Portal Workshop Assistant'),
-  ('5eed0000-0000-4000-8000-000000000203', 'French conversation circle', '2026-10-08 18:00-04', '2026-10-08 20:00-04', '{French}', 'French Conversation Circle Leader'),
-  ('5eed0000-0000-4000-8000-000000000204', 'Front desk', '2026-10-12 09:00-04', '2026-10-12 12:00-04', '{}', 'Receptionist'),
-  ('5eed0000-0000-4000-8000-000000000205', 'Portal workshop', '2026-10-14 13:00-04', '2026-10-14 16:00-04', '{}', 'Portal Workshop Assistant')
-) AS s (id, title, start_time, end_time, required_languages, position_name)
+  ('5eed0000-0000-4000-8000-000000000201', '2026-10-05 09:00-04', '2026-10-05 12:00-04', '{}', 'Receptionist'),
+  ('5eed0000-0000-4000-8000-000000000202', '2026-10-07 13:00-04', '2026-10-07 16:00-04', '{}', 'Portal Workshop Assistant'),
+  ('5eed0000-0000-4000-8000-000000000203', '2026-10-08 18:00-04', '2026-10-08 20:00-04', '{French}', 'French Conversation Circle Leader'),
+  ('5eed0000-0000-4000-8000-000000000204', '2026-10-12 09:00-04', '2026-10-12 12:00-04', '{}', 'Receptionist'),
+  ('5eed0000-0000-4000-8000-000000000205', '2026-10-14 13:00-04', '2026-10-14 16:00-04', '{}', 'Portal Workshop Assistant')
+) AS s (id, start_time, end_time, required_languages, position_name)
 JOIN positions p ON p.name = s.position_name;
 
 -- Upcoming shifts, a week or so after seeding (9 AM Montreal time), so they
 -- stay upcoming whenever the seed is run
-INSERT INTO shifts (id, title, start_time, end_time, required_languages, preferred_languages, position_id)
-SELECT s.id::uuid, s.title,
+INSERT INTO shifts (id, start_time, end_time, required_languages, preferred_languages, position_id)
+SELECT s.id::uuid,
        (date_trunc('day', now() AT TIME ZONE 'America/Toronto') + s.starts_in) AT TIME ZONE 'America/Toronto',
        (date_trunc('day', now() AT TIME ZONE 'America/Toronto') + s.starts_in + interval '3 hours') AT TIME ZONE 'America/Toronto',
        ARRAY[]::language[], ARRAY[]::language[], p.id
 FROM (VALUES
-  ('5eed0000-0000-4000-8000-000000000206', 'Front desk', interval '7 days 9 hours', 'Receptionist'),
-  ('5eed0000-0000-4000-8000-000000000207', 'Portal workshop', interval '9 days 9 hours', 'Portal Workshop Assistant')
-) AS s (id, title, starts_in, position_name)
+  ('5eed0000-0000-4000-8000-000000000206', interval '7 days 9 hours', 'Receptionist'),
+  ('5eed0000-0000-4000-8000-000000000207', interval '9 days 9 hours', 'Portal Workshop Assistant')
+) AS s (id, starts_in, position_name)
 JOIN positions p ON p.name = s.position_name;
 
 -- Expected counts in the volunteers table (attended / no-shows / not accepted):

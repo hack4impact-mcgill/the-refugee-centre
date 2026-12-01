@@ -32,6 +32,7 @@ import {
   repeatOf,
   shiftEventClass,
   summarizeShift,
+  titleOf,
   type ShiftDraft,
   type ShiftEvent,
 } from "@/lib/shifts";
@@ -41,6 +42,7 @@ import type {
   ShiftInput,
   ShiftRecord,
 } from "@/lib/schemas/shift";
+import type { PositionOption } from "@/lib/schemas/position";
 import ShiftPopup from "./shift-popup";
 
 import "@fullcalendar/react/skeleton.css";
@@ -182,7 +184,15 @@ function confirmationText({
 
 // View docs for FullCalendar callback functions: https://fullcalendar.io/docs/event-dragging-resizing
 
-export default function Schedule() {
+export default function Schedule({
+  positions,
+}: {
+  /**
+   * Every position, alphabetically. Adding one from the popup revalidates
+   * the page, which passes the new list down.
+   */
+  positions: PositionOption[];
+}) {
   const calendar = useCalendarController();
   const todayButton = calendar.getButtonState().today;
   const [shifts, setShifts] = useState<ShiftEvent[]>([]);
@@ -248,7 +258,7 @@ export default function Schedule() {
       ...shifts,
       {
         id: draft.id,
-        title: draft.title,
+        title: titleOf(draft),
         start: draft.start,
         end: draft.end,
         allDay: draft.allDay,
@@ -262,7 +272,6 @@ export default function Schedule() {
     setDraft({
       ...EMPTY_SHIFT_DETAILS,
       id: crypto.randomUUID(),
-      title: "New shift",
       start: info.start,
       end: info.end,
       allDay: info.allDay,
@@ -282,7 +291,6 @@ export default function Schedule() {
     setDraft({
       ...details,
       id: event.id,
-      title: event.title,
       start,
       end: event.end ?? start,
       allDay: event.allDay,
@@ -307,7 +315,6 @@ export default function Schedule() {
       return {
         ...details,
         id: event.id,
-        title: event.title,
         start,
         end: event.end ?? start,
         allDay: event.allDay,
@@ -349,13 +356,15 @@ export default function Schedule() {
     scope: SeriesScope = "this",
     { confirm = false } = {},
   ) {
-    if (!draft || pending) return;
+    // The popup only saves a shift once it has a position.
+    const position = draft?.position;
+    if (!draft || !position || pending) return;
     setPending("save");
     const ruleChanged = repeatChanged(draft);
     const recurrence = ruleChanged ? draft.repeat : undefined;
     try {
       const saved = await saveShift(
-        inputOf(draft),
+        inputOf(draft, position),
         draft.isNew ? undefined : draft.id,
         draft.isNew
           ? { recurrence: recurrence ?? undefined }
@@ -586,6 +595,7 @@ export default function Schedule() {
         <ShiftPopup
           key={draft.id}
           draft={draft}
+          positions={positions}
           onChange={(patch) =>
             setDraft((current) =>
               current ? { ...current, ...patch } : current,
