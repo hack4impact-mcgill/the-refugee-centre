@@ -44,7 +44,7 @@ export function isSameWeek(a: Date, b: Date, timeZone: string) {
 
 /** The part of each local day the shift covers, in minutes after midnight. */
 export function shiftTimeRanges(
-  shift: RankingShift,
+  shift: Pick<RankingShift, "startTime" | "endTime">,
   timeZone: string,
 ): AvailabilityWindow[] {
   const start = toZoned(shift.startTime, timeZone).toPlainDateTime();

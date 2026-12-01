@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getVolunteerOptions } from "@/lib/assignments.server";
 import { getPositionOptions } from "@/lib/positions.server";
 import Schedule from "./schedule";
 
@@ -7,7 +8,10 @@ export const metadata: Metadata = {
 };
 
 export default async function ShiftManagementPage() {
-  const positions = await getPositionOptions();
+  const [positions, volunteers] = await Promise.all([
+    getPositionOptions(),
+    getVolunteerOptions(),
+  ]);
 
   return (
     <div className="flex min-h-full flex-col">
@@ -15,7 +19,7 @@ export default async function ShiftManagementPage() {
         <h1 className="text-h4">Schedule</h1>
       </header>
 
-      <Schedule positions={positions} />
+      <Schedule positions={positions} volunteers={volunteers} />
     </div>
   );
 }

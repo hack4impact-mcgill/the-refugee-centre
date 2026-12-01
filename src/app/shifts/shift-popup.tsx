@@ -18,7 +18,9 @@ import { SiGooglemeet } from "react-icons/si";
 import Field, { fieldClassName } from "@/components/field";
 import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
+import { toast } from "@/components/toast";
 import { Language, ShiftLocation } from "@/generated/prisma/enums";
+import { volunteerCount, type VolunteerOption } from "@/lib/assignments";
 import {
   MAX_NOTES_LENGTH,
   MAX_VOLUNTEERS_NEEDED,
@@ -36,6 +38,8 @@ import {
 import PositionCombobox from "./position-combobox";
 import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
+import { useShiftAssignments } from "./use-shift-assignments";
+import VolunteerAssignments from "./volunteer-assignments";
 
 const POPUP_GAP = 8;
 
@@ -65,8 +69,15 @@ type ShiftPopupProps = {
   draft: ShiftDraft;
   /** Every position, alphabetically, for the position picker */
   positions: PositionOption[];
+  /** Every volunteer, alphabetically, for assigning */
+  volunteers: VolunteerOption[];
   pending: "save" | "delete" | null;
   onChange: (patch: Partial<ShiftDraft>) => void;
+  /**
+   * After volunteers are assigned or removed, with the shift's preferred
+   * number as saved (assigning past it raises it)
+   */
+  onAssignmentsSaved: (volunteersNeeded: number) => void;
   /** `scope` is which shifts of its series the edit applies to */
   onSave: (scope: SeriesScope) => void;
   onDelete: (scope: SeriesScope) => void;
@@ -81,8 +92,10 @@ type ShiftPopupProps = {
 export default function ShiftPopup({
   draft,
   positions,
+  volunteers,
   pending,
   onChange,
+  onAssignmentsSaved,
   onSave,
   onDelete,
   onDiscard,
@@ -107,6 +120,33 @@ export default function ShiftPopup({
   const { id, start, end } = draft;
   const inSeries = !draft.isNew && draft.recurrence !== null;
 
+  const assignments = useShiftAssignments({
+    shiftId: id,
+    isNew: draft.isNew,
+    onSaved: onAssignmentsSaved,
+  });
+  const assigned = assignments.active.length;
+  // The Volunteers tab's main button assigns once volunteers placed in rows
+  // are selected, and saves the shift otherwise.
+  const assigning =
+    tab === "volunteers" && assignments.selectedPlaced.length > 0;
+
+  function changeVolunteersNeeded(volunteersNeeded: number) {
+    assignments.fitTo(volunteersNeeded);
+    onChange({ volunteersNeeded });
+  }
+
+  function explainVolunteersNeededMin() {
+    toast.error(
+      `${volunteerCount(assigned)} ${assigned === 1 ? "is" : "are"} assigned`,
+      {
+        // One toast however often − is pressed
+        id: "volunteers-needed-min",
+        description: "Remove a volunteer to lower this number.",
+      },
+    );
+  }
+
   function save() {
     if (inSeries) setConfirming("save");
     else onSave("this");
@@ -118,36 +158,55 @@ export default function ShiftPopup({
   }
 
   // Re-measures whenever the shift moves (a drag hands us new start/end
-  // dates) or the popup changes size (another tab, the scope choice). Typing
-  // in the fields keeps the same ones.
+  // dates) or the popup changes size by switching view (another tab, the
+  // scope choice). Typing in the fields keeps the same ones.
   useLayoutEffect(() => {
     const popup = popupRef.current;
     if (!popup) return;
 
-    // Measure the shift on the calendar so the popup sits beside it rather
-    // than on top of it. It is drawn by now in both cases: a new shift renders
-    // from the draft, an edited one has already moved. Centre on screen if not.
-    const anchor =
-      document
-        .querySelector(`.${shiftEventClass(id)}`)
-        ?.getBoundingClientRect() ??
-      new DOMRect(window.innerWidth / 2, window.innerHeight / 2);
+    function place(popup: HTMLDivElement) {
+      // Measure the shift on the calendar so the popup sits beside it rather
+      // than on top of it. It is drawn by now in both cases: a new shift
+      // renders from the draft, an edited one has already moved. Centre on
+      // screen if not.
+      const anchor =
+        document
+          .querySelector(`.${shiftEventClass(id)}`)
+          ?.getBoundingClientRect() ??
+        new DOMRect(window.innerWidth / 2, window.innerHeight / 2);
 
-    const { width, height } = popup.getBoundingClientRect();
+      const { width, height } = popup.getBoundingClientRect();
 
-    // Prefer the right of the shift, flip to the left when it doesn't fit.
-    let left = anchor.right + POPUP_GAP;
-    if (left + width > window.innerWidth - POPUP_GAP) {
-      left = anchor.left - width - POPUP_GAP;
+      // Prefer the right of the shift, flip to the left when it doesn't fit.
+      let left = anchor.right + POPUP_GAP;
+      if (left + width > window.innerWidth - POPUP_GAP) {
+        left = anchor.left - width - POPUP_GAP;
+      }
+
+      setPosition({
+        left: clampToViewport(left, window.innerWidth - width),
+        top: clampToViewport(
+          anchor.top + anchor.height / 2 - height / 2,
+          window.innerHeight - height,
+        ),
+      });
     }
 
-    setPosition({
-      left: clampToViewport(left, window.innerWidth - width),
-      top: clampToViewport(
-        anchor.top + anchor.height / 2 - height / 2,
-        window.innerHeight - height,
-      ),
-    });
+    place(popup);
+
+    // Growing or shrinking otherwise (rows of volunteers added) keeps the
+    // popup where it is, so the button just clicked stays under the pointer,
+    // and only moves it up as far as it needs to stay on screen.
+    function keepOnScreen(popup: HTMLDivElement) {
+      const { top, height } = popup.getBoundingClientRect();
+      const fitted = clampToViewport(top, window.innerHeight - height);
+      if (fitted !== top) {
+        setPosition((current) => ({ ...current, top: fitted }));
+      }
+    }
+    const observer = new ResizeObserver(() => keepOnScreen(popup));
+    observer.observe(popup);
+    return () => observer.disconnect();
   }, [id, start, end, tab, confirming]);
 
   // FullCalendar's drag cleanup blurs the page right after the drop, so wait a
@@ -429,39 +488,60 @@ export default function ShiftPopup({
                   label="Preferred number of volunteers"
                   htmlFor="shift-volunteers-needed"
                 >
+                  {/* Can't go below the volunteers already on the shift */}
                   <NumberStepper
                     id="shift-volunteers-needed"
                     label="volunteer"
                     value={draft.volunteersNeeded}
-                    min={1}
+                    min={Math.max(1, assigned)}
                     max={MAX_VOLUNTEERS_NEEDED}
-                    onChange={(volunteersNeeded) =>
-                      onChange({ volunteersNeeded })
+                    onChange={changeVolunteersNeeded}
+                    onBelowMin={
+                      assigned > 0 ? explainVolunteersNeededMin : undefined
                     }
                   />
                 </Field>
+
+                <VolunteerAssignments
+                  draft={draft}
+                  volunteers={volunteers}
+                  state={assignments}
+                />
               </div>
             )}
 
             <div className="flex items-center gap-2.5 p-3">
-              {/* Disabled until the shift has a position, as in the design */}
-              <button
-                type="submit"
-                disabled={!draft.position || pending !== null}
-                className={`h-9.5 flex-1 rounded-lg px-3 py-2 text-body1 leading-5.5 transition-colors ${
-                  !draft.position
-                    ? "cursor-not-allowed bg-navy-400 text-navy-900"
-                    : pending !== null
-                      ? "cursor-wait bg-navy-900 text-white opacity-70"
-                      : "cursor-pointer bg-navy-900 text-white hover:bg-navy-800"
-                }`}
-              >
-                {pending === "save"
-                  ? "Saving…"
-                  : draft.isNew
-                    ? "Create shift"
-                    : "Save shift"}
-              </button>
+              {assigning ? (
+                <button
+                  type="button"
+                  onClick={assignments.assign}
+                  disabled={assignments.pending !== null}
+                  className="h-9.5 flex-1 cursor-pointer rounded-lg bg-navy-900 px-3 py-2 text-body1 leading-5.5 text-white transition-colors hover:bg-navy-800 disabled:cursor-wait disabled:opacity-70"
+                >
+                  {assignments.pending === "assign"
+                    ? "Assigning…"
+                    : `Assign ${volunteerCount(assignments.selectedPlaced.length)}`}
+                </button>
+              ) : (
+                /* Disabled until the shift has a position, as in the design */
+                <button
+                  type="submit"
+                  disabled={!draft.position || pending !== null}
+                  className={`h-9.5 flex-1 rounded-lg px-3 py-2 text-body1 leading-5.5 transition-colors ${
+                    !draft.position
+                      ? "cursor-not-allowed bg-navy-400 text-navy-900"
+                      : pending !== null
+                        ? "cursor-wait bg-navy-900 text-white opacity-70"
+                        : "cursor-pointer bg-navy-900 text-white hover:bg-navy-800"
+                  }`}
+                >
+                  {pending === "save"
+                    ? "Saving…"
+                    : draft.isNew
+                      ? "Create shift"
+                      : "Save shift"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onDiscard}

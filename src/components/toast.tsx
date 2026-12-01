@@ -39,6 +39,8 @@ const VARIANTS = {
 type ToastVariant = keyof typeof VARIANTS;
 
 type ToastOptions = {
+  /** Showing a toast with the same id replaces it instead of stacking another */
+  id?: string;
   description?: string;
   action?: { label: string; onClick: () => void };
   duration?: number;
@@ -54,7 +56,7 @@ function subscribeToVisibility(onChange: () => void) {
   return () => document.removeEventListener("visibilitychange", onChange);
 }
 
-type ToastProps = ToastOptions & {
+type ToastProps = Omit<ToastOptions, "id"> & {
   id: string | number;
   variant: ToastVariant;
   title: string;
@@ -119,7 +121,7 @@ function Toast({
 function show(
   variant: ToastVariant,
   title: string,
-  options: ToastOptions = {},
+  { id: toastId, ...options }: ToastOptions = {},
 ) {
   const duration =
     options.duration ?? (options.action ? ACTION_DURATION : DURATION);
@@ -133,7 +135,7 @@ function show(
         duration={duration}
       />
     ),
-    { duration },
+    { duration, id: toastId },
   );
 }
 

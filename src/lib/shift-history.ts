@@ -26,7 +26,20 @@ const ATTENDANCE_LABELS: Record<Attendance, string> = {
   UNMARKED: "Not Marked",
 };
 
-const STATUS_LABELS: Record<Exclude<AssignmentStatus, "ACCEPTED">, string> = {
+/**
+ * The status of an actual offer. An ASSIGNED volunteer hasn't been sent the
+ * shift yet, so it isn't in their history or counts.
+ */
+export type OfferStatus = Exclude<AssignmentStatus, "ASSIGNED">;
+
+/** Whether the volunteer was sent the shift, i.e. it is in their history. */
+export function wasOffered<T extends { status: AssignmentStatus }>(
+  assignment: T,
+): assignment is T & { status: OfferStatus } {
+  return assignment.status !== "ASSIGNED";
+}
+
+const STATUS_LABELS: Record<Exclude<OfferStatus, "ACCEPTED">, string> = {
   PENDING: "Pending",
   REJECTED: "Declined",
   EXPIRED: "Expired",
@@ -70,7 +83,7 @@ export const HISTORY_STATUS_LABELS = [
  * other offer by how it ended ("Declined").
  */
 export function historyStatusLabel(
-  status: AssignmentStatus,
+  status: OfferStatus,
   attendance: Attendance,
 ) {
   return status === "ACCEPTED"
