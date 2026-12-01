@@ -3,11 +3,9 @@
 import {
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
@@ -28,21 +26,12 @@ import {
 } from "@/lib/assignments";
 import { searchByName } from "@/lib/search";
 import type { ShiftDraft } from "@/lib/shifts";
+import StatusMenu from "./status-menu";
+import { useAnchoredPosition } from "./use-anchored-position";
 import type { ShiftAssignments } from "./use-shift-assignments";
 
 /** Not yet assigned to the shift, with why they don't fit it, if they don't */
 type Candidate = { volunteer: VolunteerOption; problem: string | null };
-
-function StatusPill({ status }: { status: ShownStatus }) {
-  const { label, pill } = STATUS_STYLES[status];
-  return (
-    <span
-      className={`shrink-0 rounded border px-1 py-0.5 text-[11px] leading-none tracking-[0.53px] uppercase ${pill}`}
-    >
-      {label}
-    </span>
-  );
-}
 
 function VolunteerRow({
   name,
@@ -50,6 +39,8 @@ function VolunteerRow({
   status,
   isSelected,
   onToggle,
+  onStatusChange,
+  statusDisabled = false,
 }: {
   name: string;
   languages: string[];
@@ -58,6 +49,9 @@ function VolunteerRow({
   isSelected: boolean;
   /** Absent when the row can't be selected */
   onToggle?: () => void;
+  onStatusChange?: (status: ShownStatus) => void;
+  /** E.g. while a status change is being saved */
+  statusDisabled?: boolean;
 }) {
   return (
     <li
@@ -84,7 +78,14 @@ function VolunteerRow({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-3">
-        {status && <StatusPill status={status} />}
+        {status && onStatusChange && (
+          <StatusMenu
+            name={name}
+            status={status}
+            disabled={statusDisabled}
+            onChange={onStatusChange}
+          />
+        )}
         {onToggle && (
           <button
             type="button"
@@ -126,11 +127,14 @@ export default function VolunteerAssignments({
   const optionId = (index: number) => `${id}-option-${index}`;
   const searchRef = useRef<HTMLInputElement>(null);
   const searchRowRef = useRef<HTMLDivElement>(null);
-  const [listPosition, setListPosition] = useState<CSSProperties | null>(null);
 
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  // Spans the search and auto-assign row, like the design
+  const listPosition = useAnchoredPosition(searchRowRef, open, {
+    stretch: true,
+  });
 
   const {
     active,
@@ -141,6 +145,7 @@ export default function VolunteerAssignments({
     loading,
     loadError,
     pending,
+    changingStatus,
   } = state;
   const disabled = draft.isNew || loading || loadError;
   const emptyRows = Math.max(
@@ -185,33 +190,6 @@ export default function VolunteerAssignments({
       .getElementById(`${id}-option-${activeIndex}`)
       ?.scrollIntoView({ block: "nearest" });
   }, [id, open, activeIndex]);
-
-  // The list is fixed rather than absolute, so the tab's scrolling panel
-  // doesn't clip it. It spans the search and auto-assign row, like the design,
-  // and follows the row when the panel scrolls.
-  useLayoutEffect(() => {
-    const row = searchRowRef.current;
-    if (!open || !row) return;
-    function measure(row: HTMLDivElement) {
-      const { left, bottom, width } = row.getBoundingClientRect();
-      const top = bottom + 4;
-      // Stops short of the bottom of the window; the list scrolls inside.
-      setListPosition({
-        left,
-        top,
-        width,
-        maxHeight: Math.max(120, window.innerHeight - top - 8),
-      });
-    }
-    measure(row);
-    const remeasure = () => measure(row);
-    window.addEventListener("scroll", remeasure, true);
-    window.addEventListener("resize", remeasure);
-    return () => {
-      window.removeEventListener("scroll", remeasure, true);
-      window.removeEventListener("resize", remeasure);
-    };
-  }, [open]);
 
   function close() {
     setOpen(false);
@@ -411,14 +389,16 @@ export default function VolunteerAssignments({
           aria-label="Volunteers on this shift"
           className="flex flex-col gap-2"
         >
-          {active.map(({ volunteerId, name, languages, status }) => (
+          {active.map((assignment) => (
             <VolunteerRow
-              key={volunteerId}
-              name={name}
-              languages={languages}
-              status={status}
-              isSelected={selected.has(volunteerId)}
-              onToggle={() => state.toggle(volunteerId)}
+              key={assignment.volunteerId}
+              {...assignment}
+              isSelected={selected.has(assignment.volunteerId)}
+              onToggle={() => state.toggle(assignment.volunteerId)}
+              onStatusChange={(status) =>
+                state.changeStatus(assignment, status)
+              }
+              statusDisabled={changingStatus !== null}
             />
           ))}
           {placed.map(({ id: volunteerId, name, languages }) => (
@@ -447,13 +427,15 @@ export default function VolunteerAssignments({
               </button>
             </li>
           ))}
-          {inactive.map(({ volunteerId, name, languages, status }) => (
+          {inactive.map((assignment) => (
             <VolunteerRow
-              key={volunteerId}
-              name={name}
-              languages={languages}
-              status={status}
+              key={assignment.volunteerId}
+              {...assignment}
               isSelected={false}
+              onStatusChange={(status) =>
+                state.changeStatus(assignment, status)
+              }
+              statusDisabled={changingStatus !== null}
             />
           ))}
         </ul>

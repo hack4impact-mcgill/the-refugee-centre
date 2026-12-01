@@ -6,6 +6,7 @@ import {
   ACTIVE_STATUSES,
   type AssignmentRecord,
   type AssignmentsResult,
+  type ShownStatus,
   type VolunteerOption,
 } from "@/lib/assignments";
 import { prisma } from "@/lib/prisma";
@@ -89,11 +90,24 @@ export async function getShiftAssignments(shiftId: string) {
   return shift && toRecords(shift.assignments);
 }
 
-/** How many of a shift's spots are taken (see `ACTIVE_STATUSES`) */
-function activeCount(tx: Tx, shiftId: string) {
-  return tx.shiftAssignment.count({
+/**
+ * Raises a shift's preferred number of volunteers to how many spots are taken
+ * (see `ACTIVE_STATUSES`), when that's more. Returns the number now saved.
+ */
+async function fitVolunteersNeeded(
+  tx: Tx,
+  shiftId: string,
+  volunteersNeeded: number,
+) {
+  const active = await tx.shiftAssignment.count({
     where: { shiftId, status: { in: [...ACTIVE_STATUSES] } },
   });
+  if (active <= volunteersNeeded) return volunteersNeeded;
+  await tx.shift.update({
+    where: { id: shiftId },
+    data: { volunteersNeeded: active },
+  });
+  return active;
 }
 
 /**
@@ -163,19 +177,74 @@ function assignInTransaction(shiftId: string, volunteerIds: string[]) {
         .map((volunteerId) => ({ shiftId, volunteerId, status: "ASSIGNED" })),
     });
 
-    const active = await activeCount(tx, shiftId);
-    let { volunteersNeeded } = shift;
-    if (active > volunteersNeeded) {
-      volunteersNeeded = active;
-      await tx.shift.update({
-        where: { id: shiftId },
-        data: { volunteersNeeded },
-      });
-    }
+    return {
+      volunteersNeeded: await fitVolunteersNeeded(
+        tx,
+        shiftId,
+        shift.volunteersNeeded,
+      ),
+      assignments: await listAssignments(tx, shiftId),
+    } satisfies AssignmentsResult;
+  });
+}
+
+/** Statuses that are the volunteer's reply to the offer */
+const REPLIES: ShownStatus[] = [
+  "ACCEPTED",
+  "REJECTED",
+  "CANCELLED_BY_VOLUNTEER",
+];
+
+/**
+ * Sets one volunteer's status on a shift, e.g. to record a reply an admin got
+ * by phone. Any status can become any other for now. The timestamps follow
+ * the status: ASSIGNED was never sent, anything else was (now, if it wasn't
+ * yet), and a reply is dated when it's recorded. Attendance only applies to
+ * ACCEPTED, so it's cleared otherwise. A status that takes a spot can raise
+ * the shift's preferred number of volunteers, as assigning does. Returns null
+ * when the volunteer isn't on the shift (or was withdrawn from it).
+ */
+export function setAssignmentStatus(
+  shiftId: string,
+  volunteerId: string,
+  status: ShownStatus,
+): Promise<AssignmentsResult | null> {
+  return prisma.$transaction(async (tx) => {
+    const assignment = await tx.shiftAssignment.findUnique({
+      where: { shiftId_volunteerId: { shiftId, volunteerId } },
+      select: {
+        id: true,
+        status: true,
+        sentAt: true,
+        respondedAt: true,
+        shift: { select: { volunteersNeeded: true } },
+      },
+    });
+    if (!assignment || assignment.status === "WITHDRAWN") return null;
+
+    const now = new Date();
+    const isReply = REPLIES.includes(status);
+    await tx.shiftAssignment.update({
+      where: { id: assignment.id },
+      data: {
+        status,
+        sentAt: status === "ASSIGNED" ? null : (assignment.sentAt ?? now),
+        respondedAt: !isReply
+          ? null
+          : status === assignment.status
+            ? assignment.respondedAt
+            : now,
+        ...(status !== "ACCEPTED" && { attendance: "UNMARKED" }),
+      },
+    });
 
     return {
+      volunteersNeeded: await fitVolunteersNeeded(
+        tx,
+        shiftId,
+        assignment.shift.volunteersNeeded,
+      ),
       assignments: await listAssignments(tx, shiftId),
-      volunteersNeeded,
     } satisfies AssignmentsResult;
   });
 }

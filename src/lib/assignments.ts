@@ -22,10 +22,20 @@ export function isActive(status: AssignmentStatus): status is ActiveStatus {
 }
 
 /**
- * Statuses the shift popup lists. WITHDRAWN means an admin took the volunteer
- * off the shift, so they're left out (and can be assigned again).
+ * Statuses the shift popup lists, in the order its status menu offers them.
+ * WITHDRAWN means an admin took the volunteer off the shift, so they're left
+ * out (and can be assigned again).
  */
-export type ShownStatus = Exclude<AssignmentStatus, "WITHDRAWN">;
+export const SHOWN_STATUSES = [
+  "ASSIGNED",
+  "PENDING",
+  "ACCEPTED",
+  "REJECTED",
+  "EXPIRED",
+  "CANCELLED_BY_VOLUNTEER",
+] as const satisfies AssignmentStatus[];
+
+export type ShownStatus = (typeof SHOWN_STATUSES)[number];
 
 /** A volunteer on a shift, as GET /api/shifts/[id]/assignments lists them */
 export type AssignmentRecord = {
@@ -35,12 +45,15 @@ export type AssignmentRecord = {
   status: ShownStatus;
 };
 
-/** What POST and DELETE /api/shifts/[id]/assignments return */
+/**
+ * What POST and DELETE /api/shifts/[id]/assignments, and PATCH on one
+ * volunteer's assignment, return
+ */
 export type AssignmentsResult = {
   assignments: AssignmentRecord[];
   /**
-   * The shift's preferred number of volunteers, raised when assigning took
-   * it past what was saved.
+   * The shift's preferred number of volunteers, raised when assigning (or a
+   * status change) took it past what was saved.
    */
   volunteersNeeded: number;
 };

@@ -4,25 +4,36 @@ import { useEffect, useState } from "react";
 import { toast } from "@/components/toast";
 import {
   isActive,
+  STATUS_STYLES,
   volunteerCount,
   type AssignmentRecord,
   type AssignmentsResult,
+  type ShownStatus,
   type VolunteerOption,
 } from "@/lib/assignments";
-import type { AssignmentChange } from "@/lib/schemas/assignment";
+import type { AssignmentChange, StatusChange } from "@/lib/schemas/assignment";
 
-async function changeAssignments(
-  shiftId: string,
-  method: "POST" | "DELETE",
-  volunteerIds: string[],
+/** Sends a JSON change to the assignments API */
+async function send(
+  url: string,
+  method: "POST" | "DELETE" | "PATCH",
+  body: AssignmentChange | StatusChange,
 ): Promise<AssignmentsResult> {
-  const response = await fetch(`/api/shifts/${shiftId}/assignments`, {
+  const response = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ volunteerIds } satisfies AssignmentChange),
+    body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error(await response.text());
   return response.json();
+}
+
+function changeAssignments(
+  shiftId: string,
+  method: "POST" | "DELETE",
+  volunteerIds: string[],
+) {
+  return send(`/api/shifts/${shiftId}/assignments`, method, { volunteerIds });
 }
 
 /**
@@ -51,6 +62,8 @@ export function useShiftAssignments({
   // Volunteer ids, placed or saved
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<"assign" | "remove" | null>(null);
+  // The volunteer whose status is being changed
+  const [changingStatus, setChangingStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (isNew) return;
@@ -151,6 +164,36 @@ export function useShiftAssignments({
     }
   }
 
+  /**
+   * Sets a saved volunteer's status by hand. A spot it frees or takes moves
+   * them between the shift's rows and the ones listed after them.
+   */
+  async function changeStatus(
+    { volunteerId, name, status: from }: AssignmentRecord,
+    status: ShownStatus,
+  ) {
+    if (changingStatus || status === from) return;
+    setChangingStatus(volunteerId);
+    try {
+      const result = await send(
+        `/api/shifts/${shiftId}/assignments/${volunteerId}`,
+        "PATCH",
+        { status },
+      );
+      setSaved(result.assignments);
+      // Selection is only for volunteers holding a spot.
+      if (!isActive(status)) deselect([volunteerId]);
+      onSaved(result.volunteersNeeded);
+    } catch (err) {
+      console.error(err);
+      toast.error(`Couldn't mark ${name} ${STATUS_STYLES[status].label}`, {
+        description: "Try again.",
+      });
+    } finally {
+      setChangingStatus(null);
+    }
+  }
+
   return {
     loading: saved === null && !loadError,
     loadError,
@@ -161,11 +204,13 @@ export function useShiftAssignments({
     selectedPlaced,
     selectedCount: selectedPlaced.length + selectedSaved.length,
     pending,
+    changingStatus,
     toggle,
     place,
     fitTo,
     assign,
     remove,
+    changeStatus,
   };
 }
 
