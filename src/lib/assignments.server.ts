@@ -197,13 +197,21 @@ const REPLIES: ShownStatus[] = [
 ];
 
 /**
- * Upcoming shifts with volunteers still ASSIGNED (their offer email not sent
- * yet), soonest first, for the "Send emails" confirmation.
+ * Shifts overlapping `start`–`end` (the dates the calendar shows) that haven't
+ * ended, with volunteers still ASSIGNED (their offer email not sent yet),
+ * soonest first, for the "Send emails" confirmation.
  */
-export async function getUnsentOffers(): Promise<UnsentShift[]> {
+export async function getUnsentOffers({
+  start,
+  end,
+}: {
+  start: Date;
+  end: Date;
+}): Promise<UnsentShift[]> {
   const shifts = await prisma.shift.findMany({
     where: {
-      endTime: { gte: new Date() },
+      startTime: { lt: end },
+      endTime: { gt: start, gte: new Date() },
       assignments: { some: { status: "ASSIGNED" } },
     },
     orderBy: [{ startTime: "asc" }, { position: { name: "asc" } }],

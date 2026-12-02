@@ -75,15 +75,17 @@ function RecipientChip({
 }
 
 /**
- * The "Send emails" confirmation: lists upcoming shifts with volunteers
- * still Assigned (their offer email not sent), and on confirming marks them
- * Pending. Volunteers can be left out of this send with their chip's ×.
- * No email is sent yet.
+ * The "Send emails" confirmation: lists the shifts in `range` (the dates the
+ * calendar shows) that haven't ended, with volunteers still Assigned (their
+ * offer email not sent), and on confirming marks them Pending. Volunteers can
+ * be left out of this send with their chip's ×. No email is sent yet.
  */
 export default function ShiftConfirmation({
+  range,
   onClose,
   onSent,
 }: {
+  range: { start: Date; end: Date };
   onClose: () => void;
   /** After the offers were marked sent */
   onSent: () => void;
@@ -98,7 +100,11 @@ export default function ShiftConfirmation({
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/offers", { signal: controller.signal })
+    const params = new URLSearchParams({
+      start: range.start.toISOString(),
+      end: range.end.toISOString(),
+    });
+    fetch(`/api/offers?${params}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(await response.text());
         setShifts(await response.json());
@@ -109,7 +115,7 @@ export default function ShiftConfirmation({
         setLoadError(true);
       });
     return () => controller.abort();
-  }, []);
+  }, [range]);
 
   // Escape closes, except while sending.
   useEffect(() => {

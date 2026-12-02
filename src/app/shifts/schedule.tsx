@@ -221,7 +221,11 @@ export default function Schedule({
     affectedVolunteers: number;
     scope: SeriesScope;
   } | null>(null);
-  const [confirmingSend, setConfirmingSend] = useState(false);
+  // The dates shown when "Send emails" was clicked, while its dialog is open
+  const [sendRange, setSendRange] = useState<{
+    start: Date;
+    end: Date;
+  } | null>(null);
   // Bumped after offers are sent, so an open shift popup reloads its statuses
   const [offersSent, setOffersSent] = useState(0);
   const loadController = useRef<AbortController | null>(null);
@@ -577,7 +581,10 @@ export default function Schedule({
           </button>
           <button
             type="button"
-            onClick={() => setConfirmingSend(true)}
+            onClick={() => {
+              const range = loadedRange.current;
+              if (range) setSendRange({ start: range.start, end: range.end });
+            }}
             className={actionButtonClassName}
           >
             <FaPaperPlane aria-hidden className="size-5.5" />
@@ -661,9 +668,10 @@ export default function Schedule({
         />
       )}
 
-      {confirmingSend && (
+      {sendRange && (
         <ShiftConfirmation
-          onClose={() => setConfirmingSend(false)}
+          range={sendRange}
+          onClose={() => setSendRange(null)}
           onSent={() => setOffersSent((count) => count + 1)}
         />
       )}
