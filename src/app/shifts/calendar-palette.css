@@ -50,3 +50,17 @@
   --fc-classic-border: var(--color-sandstone-300);
   --fc-classic-strong-border: var(--color-sandstone-500);
 }
+
+/* A shift while it's being dragged out or moved: see-through with a dashed
+   outline. On release it's drawn solid like any other. The colours are set
+   inline by FullCalendar, hence !important. The theme also fades a shift
+   being moved; that's undone so moving looks the same as creating. */
+.shift-preview {
+  opacity: 1 !important;
+  background-color: color-mix(
+    in srgb,
+    var(--fc-classic-event) 40%,
+    transparent
+  ) !important;
+  border: 1px dashed var(--color-navy-700) !important;
+}
