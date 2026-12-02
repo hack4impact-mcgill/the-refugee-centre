@@ -16,7 +16,7 @@ import dayGridPlugin from "@fullcalendar/react/daygrid";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
 import { BsChevronLeft, BsChevronRight } from "react-icons/bs";
-import { FaPaperPlane } from "react-icons/fa";
+import { FaMagic, FaPaperPlane } from "react-icons/fa";
 
 import type { ConfirmationRequired } from "@/app/api/shifts/[id]/route";
 import ConfirmDialog from "@/components/confirm-dialog";
@@ -44,6 +44,7 @@ import type {
 } from "@/lib/schemas/shift";
 import type { PositionOption } from "@/lib/schemas/position";
 import type { VolunteerOption } from "@/lib/assignments";
+import ShiftConfirmation from "./shift-confirmation";
 import ShiftPopup from "./shift-popup";
 
 import "@fullcalendar/react/skeleton.css";
@@ -220,6 +221,13 @@ export default function Schedule({
     affectedVolunteers: number;
     scope: SeriesScope;
   } | null>(null);
+  // The dates shown when "Send emails" was clicked, while its dialog is open
+  const [sendRange, setSendRange] = useState<{
+    start: Date;
+    end: Date;
+  } | null>(null);
+  // Bumped after offers are sent, so an open shift popup reloads its statuses
+  const [offersSent, setOffersSent] = useState(0);
   const loadController = useRef<AbortController | null>(null);
   const loadedRange = useRef<DatesSetInfo | null>(null);
 
@@ -568,10 +576,17 @@ export default function Schedule({
             </p>
           )}
           <button type="button" className={actionButtonClassName}>
-            <FaPaperPlane aria-hidden className="size-5.5" />
-            Assign shifts
+            <FaMagic aria-hidden className="size-5.5" />
+            Auto-assign vacancies
           </button>
-          <button type="button" className={actionButtonClassName}>
+          <button
+            type="button"
+            onClick={() => {
+              const range = loadedRange.current;
+              if (range) setSendRange({ start: range.start, end: range.end });
+            }}
+            className={actionButtonClassName}
+          >
             <FaPaperPlane aria-hidden className="size-5.5" />
             Send emails
           </button>
@@ -633,7 +648,7 @@ export default function Schedule({
 
       {draft && (
         <ShiftPopup
-          key={draft.id}
+          key={`${draft.id}:${offersSent}`}
           draft={draft}
           positions={positions}
           volunteers={volunteers}
@@ -650,6 +665,14 @@ export default function Schedule({
           onDelete={(scope) => deleteDraft({ scope })}
           onDiscard={discardDraft}
           suspended={confirming !== null}
+        />
+      )}
+
+      {sendRange && (
+        <ShiftConfirmation
+          range={sendRange}
+          onClose={() => setSendRange(null)}
+          onSent={() => setOffersSent((count) => count + 1)}
         />
       )}
 

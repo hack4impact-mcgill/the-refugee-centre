@@ -7,6 +7,7 @@ import {
   type AssignmentRecord,
   type AssignmentsResult,
   type ShownStatus,
+  type UnsentShift,
   type VolunteerOption,
 } from "@/lib/assignments";
 import { prisma } from "@/lib/prisma";
@@ -196,11 +197,78 @@ const REPLIES: ShownStatus[] = [
 ];
 
 /**
+ * Shifts overlapping `start`–`end` (the dates the calendar shows) that haven't
+ * ended, with volunteers still ASSIGNED (their offer email not sent yet),
+ * soonest first, for the "Send emails" confirmation.
+ */
+export async function getUnsentOffers({
+  start,
+  end,
+}: {
+  start: Date;
+  end: Date;
+}): Promise<UnsentShift[]> {
+  const shifts = await prisma.shift.findMany({
+    where: {
+      startTime: { lt: end },
+      endTime: { gt: start, gte: new Date() },
+      assignments: { some: { status: "ASSIGNED" } },
+    },
+    orderBy: [{ startTime: "asc" }, { position: { name: "asc" } }],
+    select: {
+      id: true,
+      startTime: true,
+      endTime: true,
+      allDay: true,
+      position: { select: { name: true } },
+      assignments: {
+        where: { status: "ASSIGNED" },
+        orderBy: [{ createdAt: "asc" }, { volunteer: { name: "asc" } }],
+        select: { volunteer: { select: { id: true, name: true } } },
+      },
+    },
+  });
+  return shifts.map((shift) => ({
+    id: shift.id,
+    start: shift.startTime.toISOString(),
+    end: shift.endTime.toISOString(),
+    allDay: shift.allDay,
+    position: shift.position.name,
+    volunteers: shift.assignments.map(({ volunteer }) => volunteer),
+  }));
+}
+
+/**
+ * Marks the offers as sent: each ASSIGNED volunteer becomes PENDING on their
+ * shift. Ones no longer ASSIGNED (e.g. removed in the meantime) are skipped.
+ * Returns how many were marked.
+ */
+export function markOffersSent(
+  offers: { shiftId: string; volunteerId: string }[],
+) {
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.shiftAssignment.updateMany({
+      where: {
+        status: "ASSIGNED",
+        OR: offers.map(({ shiftId, volunteerId }) => ({
+          shiftId,
+          volunteerId,
+        })),
+      },
+      data: { status: "PENDING", sentAt: now },
+    });
+    return count;
+  });
+}
+
+/**
  * Sets one volunteer's status on a shift, e.g. to record a reply an admin got
- * by phone. Any status can become any other for now. The timestamps follow
- * the status: ASSIGNED was never sent, anything else was (now, if it wasn't
- * yet), and a reply is dated when it's recorded. Attendance only applies to
- * ACCEPTED, so it's cleared otherwise. A status that takes a spot can raise
+ * by phone. Only an offer that was sent (not ASSIGNED) can change, and never
+ * back to ASSIGNED: sending the offer email is what leaves ASSIGNED (throws
+ * an `InvalidAssignmentError` otherwise). It keeps its sent time (now, if
+ * none was recorded), and a reply is dated when it's recorded. Attendance
+ * only applies to ACCEPTED, so it's cleared otherwise. A status that takes a spot can raise
  * the shift's preferred number of volunteers, as assigning does. Returns null
  * when the volunteer isn't on the shift (or was withdrawn from it).
  */
@@ -221,6 +289,11 @@ export function setAssignmentStatus(
       },
     });
     if (!assignment || assignment.status === "WITHDRAWN") return null;
+    if (assignment.status === "ASSIGNED" || status === "ASSIGNED") {
+      throw new InvalidAssignmentError(
+        "A status only changes once the offer email is sent.",
+      );
+    }
 
     const now = new Date();
     const isReply = REPLIES.includes(status);
@@ -228,7 +301,7 @@ export function setAssignmentStatus(
       where: { id: assignment.id },
       data: {
         status,
-        sentAt: status === "ASSIGNED" ? null : (assignment.sentAt ?? now),
+        sentAt: assignment.sentAt ?? now,
         respondedAt: !isReply
           ? null
           : status === assignment.status
