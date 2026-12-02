@@ -2,15 +2,27 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { getUnsentOffers, markOffersSent } from "@/lib/assignments.server";
 import { sendOffersSchema } from "@/lib/schemas/assignment";
+import { shiftRangeSchema } from "@/lib/schemas/shift";
 import { isSignedIn, unauthorized } from "@/lib/supabase/server";
 
 /**
- * Lists upcoming shifts with volunteers whose offer email isn't sent yet
- * (`UnsentShift[]`).
+ * Lists the shifts overlapping `?start=…&end=…` (ISO dates) that haven't
+ * ended, with volunteers whose offer email isn't sent yet (`UnsentShift[]`).
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   if (!(await isSignedIn())) return unauthorized();
-  return Response.json(await getUnsentOffers());
+
+  const range = shiftRangeSchema.safeParse(
+    Object.fromEntries(request.nextUrl.searchParams),
+  );
+  if (!range.success) {
+    return Response.json(
+      { error: z.prettifyError(range.error) },
+      { status: 400 },
+    );
+  }
+
+  return Response.json(await getUnsentOffers(range.data));
 }
 
 /**
