@@ -7,6 +7,7 @@ import {
   type DateSelectInfo,
   type DatesSetInfo,
   type EventClickInfo,
+  type EventDisplayInfo,
   type EventDropInfo,
   type EventInput,
   type EventResizeDoneInfo,
@@ -69,6 +70,16 @@ function todayLabelClass({ isToday }: { isToday: boolean }) {
   return isToday
     ? "rounded-full bg-navy-700 px-2 font-bold text-sandstone-200"
     : "";
+}
+
+/**
+ * While dragging out a new shift or moving one, FullCalendar draws a mirror of
+ * it under the pointer. That mirror looks provisional (see
+ * calendar-palette.css) until released, when the shift is drawn solid again.
+ * Resizing keeps the usual look.
+ */
+function shiftClass(info: EventDisplayInfo) {
+  return info.isMirror && !info.isResizing ? "shift-preview" : "";
 }
 
 const FullCalendar = dynamic(() => import("@fullcalendar/react"), {
@@ -620,6 +631,10 @@ export default function Schedule({
                 slotMaxTime: "22:00",
                 nowIndicator: true,
                 expandRows: true,
+                // While dragging out a shift, only the shift itself shows, not
+                // the shaded time slot behind it. (Month view has no shift
+                // preview, so it keeps the highlight.)
+                highlightClass: "invisible",
                 // Same markup as FullCalendar's default, with the title above the time.
                 eventContent: (info) => (
                   <>
@@ -638,6 +653,7 @@ export default function Schedule({
             editable
             selectable
             selectMirror
+            eventClass={shiftClass}
             select={handleSelect}
             eventClick={handleShiftClick}
             eventDrop={handleShiftChange}
