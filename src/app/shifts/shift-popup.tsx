@@ -38,6 +38,7 @@ import {
 import PositionCombobox from "./position-combobox";
 import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
+import ShiftSummary from "./shift-summary";
 import { useShiftAssignments } from "./use-shift-assignments";
 import VolunteerAssignments from "./volunteer-assignments";
 
@@ -81,7 +82,15 @@ type ShiftPopupProps = {
   /** `scope` is which shifts of its series the edit applies to */
   onSave: (scope: SeriesScope) => void;
   onDelete: (scope: SeriesScope) => void;
+  /** Closes the popup, throwing away any unsaved changes */
   onDiscard: () => void;
+  /**
+   * Throws away the unsaved changes to a saved shift and shows its summary
+   * again (schedule.tsx remounts the popup with the saved shift).
+   */
+  onDiscardEdits: () => void;
+  /** Opens an unsaved copy of the shift on the next day, to edit and create */
+  onDuplicate: () => void;
   /**
    * While true (e.g. a confirmation dialog is open over the popup), Escape and
    * outside clicks don't discard the draft, so they reach the dialog instead.
@@ -99,11 +108,14 @@ export default function ShiftPopup({
   onSave,
   onDelete,
   onDiscard,
+  onDiscardEdits,
+  onDuplicate,
   suspended = false,
 }: ShiftPopupProps) {
   const popupRef = useRef<HTMLDivElement>(null);
   // The position picker, which is also the popup's title
   const titleRef = useRef<HTMLInputElement>(null);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
   // Hidden for the first paint: the popup has to be measured before it can be
   // placed next to the shift without running off screen.
   const [position, setPosition] = useState<CSSProperties>({
@@ -116,6 +128,12 @@ export default function ShiftPopup({
   // For a shift in a series, saving or deleting first asks which shifts of
   // the series it applies to.
   const [confirming, setConfirming] = useState<"save" | "delete" | null>(null);
+
+  // A saved shift opens as a read-only summary until Edit is clicked. A new
+  // one, or one just dragged or resized (it has unsaved changes), opens
+  // straight into the form.
+  const [editRequested, setEditRequested] = useState(draft.isNew);
+  const editing = editRequested || draft.revert !== null;
 
   const { id, start, end } = draft;
   const inSeries = !draft.isNew && draft.recurrence !== null;
@@ -207,17 +225,21 @@ export default function ShiftPopup({
     const observer = new ResizeObserver(() => keepOnScreen(popup));
     observer.observe(popup);
     return () => observer.disconnect();
-  }, [id, start, end, tab, confirming]);
+  }, [id, start, end, tab, confirming, editing]);
 
   // FullCalendar's drag cleanup blurs the page right after the drop, so wait a
   // frame before taking focus, otherwise the title field loses it again.
-  // No dependencies: schedule.tsx remounts the popup (key={id}) for each shift.
+  // schedule.tsx remounts the popup for each shift, so this only reruns when
+  // switching from the summary to the form.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => titleRef.current?.focus());
+    const frame = requestAnimationFrame(() =>
+      (editing ? titleRef : editButtonRef).current?.focus(),
+    );
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [editing]);
 
-  // Escape or a click anywhere else discards the draft, like Google Calendar.
+  // Escape or a click anywhere else closes the popup (discarding any edits),
+  // like Google Calendar.
   useEffect(() => {
     if (suspended) return;
     function handleKeyDown(event: KeyboardEvent) {
@@ -245,7 +267,9 @@ export default function ShiftPopup({
       ref={popupRef}
       role="dialog"
       aria-modal="false"
-      aria-label={draft.isNew ? "New shift" : "Edit shift"}
+      aria-label={
+        draft.isNew ? "New shift" : editing ? "Edit shift" : "Shift details"
+      }
       style={position}
       className="fixed z-50 flex max-h-[calc(100vh-2rem)] w-100 flex-col"
     >
@@ -265,6 +289,19 @@ export default function ShiftPopup({
             pending={pending !== null}
             onConfirm={confirming === "save" ? onSave : onDelete}
             onCancel={() => setConfirming(null)}
+          />
+        </div>
+      ) : !editing ? (
+        <div className={cardClassName}>
+          <ShiftSummary
+            draft={draft}
+            assignments={assignments}
+            deleting={pending === "delete"}
+            editButtonRef={editButtonRef}
+            onEdit={() => setEditRequested(true)}
+            onDelete={remove}
+            onDuplicate={onDuplicate}
+            onClose={onDiscard}
           />
         </div>
       ) : (
@@ -542,12 +579,14 @@ export default function ShiftPopup({
                       : "Save shift"}
                 </button>
               )}
+              {/* A new shift has no summary to go back to, so discarding
+                  closes the popup. */}
               <button
                 type="button"
-                onClick={onDiscard}
+                onClick={draft.isNew ? onDiscard : onDiscardEdits}
                 className="h-9.5 cursor-pointer rounded-lg border border-navy-900 px-3 py-2 text-body1 leading-5.5 text-navy-900 transition-colors hover:bg-sandstone-300"
               >
-                Cancel
+                Discard
               </button>
               {!draft.isNew && (
                 <button

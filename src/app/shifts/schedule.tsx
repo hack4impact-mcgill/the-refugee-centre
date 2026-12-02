@@ -230,6 +230,9 @@ export default function Schedule({
   const todayButton = calendar.getButtonState().today;
   const [shifts, setShifts] = useState<ShiftEvent[]>([]);
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
+  // Bumped when edits are discarded, to remount the popup on its summary with
+  // nothing left over from editing (e.g. volunteers placed but not assigned).
+  const [discardCount, setDiscardCount] = useState(0);
   const [pending, setPending] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Set when saving or deleting the open shift needs a second confirmation
@@ -376,6 +379,59 @@ export default function Schedule({
     draft?.revert?.();
     setDraft(null);
     setConfirming(null);
+  }
+
+  /** Undoes the edits to a saved shift, keeping its popup open on the summary */
+  function discardEdits() {
+    if (!draft) return;
+    draft.revert?.();
+    setConfirming(null);
+    const saved = shifts.find((shift) => shift.id === draft.id);
+    if (!saved) {
+      setDraft(null);
+      return;
+    }
+    const start = new Date(saved.start);
+    setDraft({
+      ...saved.extendedProps,
+      id: saved.id,
+      start,
+      end: new Date(saved.end),
+      allDay: saved.allDay,
+      isNew: false,
+      revert: null,
+      repeat: repeatOf(saved.extendedProps.recurrence),
+      savedStart: start,
+    });
+    setDiscardCount((count) => count + 1);
+  }
+
+  /**
+   * Replaces the open (saved, unedited) shift with an unsaved copy of it on
+   * the next day, which opens in the form to adjust and create. Volunteers
+   * aren't copied, and the copy is a one-off even when the original repeats.
+   */
+  function duplicateDraft() {
+    if (!draft) return;
+    // setDate keeps the same clock time across a daylight-saving change.
+    const nextDay = (date: Date) => {
+      const moved = new Date(date);
+      moved.setDate(moved.getDate() + 1);
+      return moved;
+    };
+    setConfirming(null);
+    setDraft({
+      ...detailsOf(draft),
+      recurrence: null,
+      id: crypto.randomUUID(),
+      start: nextDay(draft.start),
+      end: nextDay(draft.end),
+      allDay: draft.allDay,
+      isNew: true,
+      revert: null,
+      repeat: null,
+      savedStart: null,
+    });
   }
 
   function addShift(shift: ShiftEvent) {
@@ -673,7 +729,7 @@ export default function Schedule({
 
       {draft && (
         <ShiftPopup
-          key={`${draft.id}:${offersSent}`}
+          key={`${draft.id}:${discardCount}:${offersSent}`}
           draft={draft}
           positions={positions}
           volunteers={volunteers}
@@ -689,6 +745,8 @@ export default function Schedule({
           onSave={saveDraft}
           onDelete={(scope) => deleteDraft({ scope })}
           onDiscard={discardDraft}
+          onDiscardEdits={discardEdits}
+          onDuplicate={duplicateDraft}
           suspended={confirming !== null}
         />
       )}
