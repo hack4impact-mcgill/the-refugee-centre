@@ -58,6 +58,28 @@ export type AssignmentsResult = {
   volunteersNeeded: number;
 };
 
+/**
+ * A shift with volunteers whose offer email isn't sent yet (ASSIGNED), as
+ * GET /api/offers lists them
+ */
+export type UnsentShift = {
+  id: string;
+  /** ISO dates */
+  start: string;
+  end: string;
+  allDay: boolean;
+  position: string;
+  volunteers: { id: string; name: string }[];
+};
+
+/**
+ * Statuses the status menu offers. ASSIGNED isn't one: only sending the
+ * offer email moves a volunteer on from it, and nothing moves them back.
+ */
+export const MENU_STATUSES = SHOWN_STATUSES.filter(
+  (status) => status !== "ASSIGNED",
+);
+
 /** A volunteer the shift popup can assign */
 export type VolunteerOption = {
   id: string;

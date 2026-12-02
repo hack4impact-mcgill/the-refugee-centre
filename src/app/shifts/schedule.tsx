@@ -44,6 +44,7 @@ import type {
 } from "@/lib/schemas/shift";
 import type { PositionOption } from "@/lib/schemas/position";
 import type { VolunteerOption } from "@/lib/assignments";
+import ShiftConfirmation from "./shift-confirmation";
 import ShiftPopup from "./shift-popup";
 
 import "@fullcalendar/react/skeleton.css";
@@ -220,6 +221,9 @@ export default function Schedule({
     affectedVolunteers: number;
     scope: SeriesScope;
   } | null>(null);
+  const [confirmingAssign, setConfirmingAssign] = useState(false);
+  // Bumped after offers are sent, so an open shift popup reloads its statuses
+  const [offersSent, setOffersSent] = useState(0);
   const loadController = useRef<AbortController | null>(null);
   const loadedRange = useRef<DatesSetInfo | null>(null);
 
@@ -567,7 +571,11 @@ export default function Schedule({
               {error}
             </p>
           )}
-          <button type="button" className={actionButtonClassName}>
+          <button
+            type="button"
+            onClick={() => setConfirmingAssign(true)}
+            className={actionButtonClassName}
+          >
             <FaPaperPlane aria-hidden className="size-5.5" />
             Assign shifts
           </button>
@@ -633,7 +641,7 @@ export default function Schedule({
 
       {draft && (
         <ShiftPopup
-          key={draft.id}
+          key={`${draft.id}:${offersSent}`}
           draft={draft}
           positions={positions}
           volunteers={volunteers}
@@ -650,6 +658,13 @@ export default function Schedule({
           onDelete={(scope) => deleteDraft({ scope })}
           onDiscard={discardDraft}
           suspended={confirming !== null}
+        />
+      )}
+
+      {confirmingAssign && (
+        <ShiftConfirmation
+          onClose={() => setConfirmingAssign(false)}
+          onSent={() => setOffersSent((count) => count + 1)}
         />
       )}
 
