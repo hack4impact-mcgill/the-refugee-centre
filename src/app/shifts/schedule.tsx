@@ -16,7 +16,7 @@ import dayGridPlugin from "@fullcalendar/react/daygrid";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
 import { BsChevronLeft, BsChevronRight } from "react-icons/bs";
-import { FaPaperPlane } from "react-icons/fa";
+import { FaMagic, FaPaperPlane } from "react-icons/fa";
 
 import type { ConfirmationRequired } from "@/app/api/shifts/[id]/route";
 import ConfirmDialog from "@/components/confirm-dialog";
@@ -221,7 +221,7 @@ export default function Schedule({
     affectedVolunteers: number;
     scope: SeriesScope;
   } | null>(null);
-  const [confirmingAssign, setConfirmingAssign] = useState(false);
+  const [confirmingSend, setConfirmingSend] = useState(false);
   // Bumped after offers are sent, so an open shift popup reloads its statuses
   const [offersSent, setOffersSent] = useState(0);
   const loadController = useRef<AbortController | null>(null);
@@ -571,15 +571,15 @@ export default function Schedule({
               {error}
             </p>
           )}
+          <button type="button" className={actionButtonClassName}>
+            <FaMagic aria-hidden className="size-5.5" />
+            Auto-assign vacancies
+          </button>
           <button
             type="button"
-            onClick={() => setConfirmingAssign(true)}
+            onClick={() => setConfirmingSend(true)}
             className={actionButtonClassName}
           >
-            <FaPaperPlane aria-hidden className="size-5.5" />
-            Assign shifts
-          </button>
-          <button type="button" className={actionButtonClassName}>
             <FaPaperPlane aria-hidden className="size-5.5" />
             Send emails
           </button>
@@ -661,9 +661,9 @@ export default function Schedule({
         />
       )}
 
-      {confirmingAssign && (
+      {confirmingSend && (
         <ShiftConfirmation
-          onClose={() => setConfirmingAssign(false)}
+          onClose={() => setConfirmingSend(false)}
           onSent={() => setOffersSent((count) => count + 1)}
         />
       )}

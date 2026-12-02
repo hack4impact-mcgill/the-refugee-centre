@@ -198,7 +198,7 @@ const REPLIES: ShownStatus[] = [
 
 /**
  * Upcoming shifts with volunteers still ASSIGNED (their offer email not sent
- * yet), soonest first, for the "Assign shifts" confirmation.
+ * yet), soonest first, for the "Send emails" confirmation.
  */
 export async function getUnsentOffers(): Promise<UnsentShift[]> {
   const shifts = await prisma.shift.findMany({

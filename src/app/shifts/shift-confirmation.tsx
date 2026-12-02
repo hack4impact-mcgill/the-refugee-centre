@@ -75,7 +75,7 @@ function RecipientChip({
 }
 
 /**
- * The "Assign shifts" confirmation: lists upcoming shifts with volunteers
+ * The "Send emails" confirmation: lists upcoming shifts with volunteers
  * still Assigned (their offer email not sent), and on confirming marks them
  * Pending. Volunteers can be left out of this send with their chip's ×.
  * No email is sent yet.
