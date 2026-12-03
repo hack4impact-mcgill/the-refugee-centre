@@ -62,5 +62,30 @@
     var(--fc-classic-event) 40%,
     transparent
   ) !important;
-  border: 1px dashed var(--color-navy-700) !important;
+}
+
+/* A dashed outline whose dashes move around the shift. A border's dashes
+   can't be animated, so it's a layer over the border, masked to an outline
+   from shift-outline.ts; until that's drawn, the mask hides the layer. */
+.shift-outlined {
+  border-color: transparent !important;
+}
+
+.shift-outlined::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--color-navy-700) 60%, transparent);
+  mask: var(--shift-outline, linear-gradient(transparent, transparent)) 0 0 /
+    100% 100% no-repeat;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shift-outlined::after {
+    mask-image: var(
+      --shift-outline-still,
+      linear-gradient(transparent, transparent)
+    );
+  }
 }
