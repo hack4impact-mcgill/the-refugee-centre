@@ -47,6 +47,7 @@ import type { PositionOption } from "@/lib/schemas/position";
 import type { VolunteerOption } from "@/lib/assignments";
 import ShiftConfirmation from "./shift-confirmation";
 import ShiftPopup from "./shift-popup";
+import { trackShiftOutline, untrackShiftOutline } from "./shift-outline";
 
 import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
@@ -76,10 +77,16 @@ function todayLabelClass({ isToday }: { isToday: boolean }) {
  * While dragging out a new shift or moving one, FullCalendar draws a mirror of
  * it under the pointer. That mirror looks provisional (see
  * calendar-palette.css) until released, when the shift is drawn solid again.
- * Resizing keeps the usual look.
+ * Resizing keeps the usual look. The open shift (`openId`) gets its outline.
  */
-function shiftClass(info: EventDisplayInfo) {
-  return info.isMirror && !info.isResizing ? "shift-preview" : "";
+function shiftClass(info: EventDisplayInfo, openId: string | undefined) {
+  const isPreview = info.isMirror && !info.isResizing;
+  return [
+    isPreview && "shift-preview",
+    (isPreview || info.event.id === openId) && "shift-outlined",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 const FullCalendar = dynamic(() => import("@fullcalendar/react"), {
@@ -653,7 +660,9 @@ export default function Schedule({
             editable
             selectable
             selectMirror
-            eventClass={shiftClass}
+            eventClass={(info) => shiftClass(info, draft?.id)}
+            eventDidMount={({ el }) => trackShiftOutline(el)}
+            eventWillUnmount={({ el }) => untrackShiftOutline(el)}
             select={handleSelect}
             eventClick={handleShiftClick}
             eventDrop={handleShiftChange}
