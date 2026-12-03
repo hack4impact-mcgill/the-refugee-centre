@@ -103,13 +103,19 @@ function todayLabelClass({ isToday }: { isToday: boolean }) {
  * While dragging out a new shift or moving one, FullCalendar draws a mirror of
  * it under the pointer. That mirror looks provisional (see
  * calendar-palette.css) until released, when the shift is drawn solid again.
- * Resizing keeps the usual look. The open shift (`openId`) gets its outline.
+ * Resizing keeps the usual look. The open shift (`open`) is raised with a
+ * shadow, and gets its outline too while its popup shows the form.
  */
-function shiftClass(info: EventDisplayInfo, openId: string | undefined) {
+function shiftClass(
+  info: EventDisplayInfo,
+  open: { id: string; editing: boolean } | undefined,
+) {
   const isPreview = info.isMirror && !info.isResizing;
+  const isOpen = open !== undefined && info.event.id === open.id;
   return [
     isPreview && "shift-preview",
-    (isPreview || info.event.id === openId) && "shift-outlined",
+    isOpen && "shift-open",
+    (isPreview || (isOpen && open.editing)) && "shift-outlined",
   ]
     .filter(Boolean)
     .join(" ");
@@ -256,6 +262,9 @@ export default function Schedule({
   const todayButton = calendar.getButtonState().today;
   const [shifts, setShifts] = useState<ShiftEvent[]>([]);
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
+  // Whether the open shift's popup shows the form rather than the summary
+  // (reported by the popup, which owns that choice)
+  const [editing, setEditing] = useState(false);
   // Where and when the mouse was last pressed on the calendar, to tell a click
   // from a drag or a hold
   const pressedAt = useRef({ x: 0, y: 0, time: 0 });
@@ -764,7 +773,9 @@ export default function Schedule({
             editable
             selectable
             selectMirror
-            eventClass={(info) => shiftClass(info, draft?.id)}
+            eventClass={(info) =>
+              shiftClass(info, draft ? { id: draft.id, editing } : undefined)
+            }
             eventDidMount={({ el }) => trackShiftOutline(el)}
             eventWillUnmount={({ el }) => untrackShiftOutline(el)}
             select={handleSelect}
@@ -795,6 +806,7 @@ export default function Schedule({
           onDiscard={discardDraft}
           onDiscardEdits={discardEdits}
           onDuplicate={duplicateDraft}
+          onEditingChange={setEditing}
           suspended={confirming !== null}
         />
       )}

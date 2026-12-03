@@ -91,6 +91,8 @@ type ShiftPopupProps = {
   onDiscardEdits: () => void;
   /** Opens an unsaved copy of the shift on the next day, to edit and create */
   onDuplicate: () => void;
+  /** Whenever the popup switches between the summary and the form */
+  onEditingChange: (editing: boolean) => void;
   /**
    * While true (e.g. a confirmation dialog is open over the popup), Escape and
    * outside clicks don't discard the draft, so they reach the dialog instead.
@@ -110,6 +112,7 @@ export default function ShiftPopup({
   onDiscard,
   onDiscardEdits,
   onDuplicate,
+  onEditingChange,
   suspended = false,
 }: ShiftPopupProps) {
   const popupRef = useRef<HTMLDivElement>(null);
@@ -134,6 +137,12 @@ export default function ShiftPopup({
   // straight into the form.
   const [editRequested, setEditRequested] = useState(draft.isNew);
   const editing = editRequested || draft.revert !== null;
+
+  // The shift on the calendar only gets its moving outline while editing.
+  // Before paint, so a shift opened on its summary never flashes it.
+  useLayoutEffect(() => {
+    onEditingChange(editing);
+  }, [editing, onEditingChange]);
 
   const { id, start, end, isNew } = draft;
   const inSeries = !draft.isNew && draft.recurrence !== null;

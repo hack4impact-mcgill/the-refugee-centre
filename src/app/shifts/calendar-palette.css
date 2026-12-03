@@ -64,6 +64,15 @@
   ) !important;
 }
 
+/* The open shift, raised with a shadow. It replaces the theme's white 1px ring
+   (also a box-shadow, which would beat a Tailwind shadow class), as the ring
+   looks like a stray outline around the raised shift. */
+.shift-open {
+  box-shadow:
+    0 10px 15px -3px #00000040,
+    0 4px 6px -4px #00000033;
+}
+
 /* A dashed outline whose dashes move around the shift. A border's dashes
    can't be animated, so it's a layer over the border, masked to an outline
    from shift-outline.ts; until that's drawn, the mask hides the layer. */
