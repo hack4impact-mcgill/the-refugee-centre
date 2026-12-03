@@ -67,6 +67,32 @@ const navButtonClassName =
 const todayButtonClassName =
   "flex h-9.5 cursor-pointer items-center rounded-lg border border-sandstone-300 px-3 py-2 text-body1 text-navy-900 transition-colors hover:bg-sandstone-300";
 
+/** The hour the week view ends at */
+const CLOSING_HOUR = 22;
+const HOUR_MS = 60 * 60 * 1000;
+
+/** A press that moves this far (px) or lasts this long (ms) isn't a click */
+const DRAG_DISTANCE = 5;
+const HOLD_MS = 300;
+
+/**
+ * Dragging, or pressing and holding, makes a shift of exactly the time selected.
+ * A click only selects one time slot, so it makes a one-hour shift instead,
+ * starting earlier if it would run past closing time.
+ */
+function newShiftTimes(
+  { start, end, allDay }: DateSelectInfo,
+  clicked: boolean,
+) {
+  if (!clicked || allDay || end.getTime() - start.getTime() >= HOUR_MS) {
+    return { start, end };
+  }
+  const closing = new Date(start);
+  closing.setHours(CLOSING_HOUR, 0, 0, 0);
+  const newEnd = Math.min(start.getTime() + HOUR_MS, closing.getTime());
+  return { start: new Date(newEnd - HOUR_MS), end: new Date(newEnd) };
+}
+
 function todayLabelClass({ isToday }: { isToday: boolean }) {
   return isToday
     ? "rounded-full bg-navy-700 px-2 font-bold text-sandstone-200"
@@ -230,6 +256,9 @@ export default function Schedule({
   const todayButton = calendar.getButtonState().today;
   const [shifts, setShifts] = useState<ShiftEvent[]>([]);
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
+  // Where and when the mouse was last pressed on the calendar, to tell a click
+  // from a drag or a hold
+  const pressedAt = useRef({ x: 0, y: 0, time: 0 });
   // Bumped when edits are discarded, to remount the popup on its summary with
   // nothing left over from editing (e.g. volunteers placed but not assigned).
   const [discardCount, setDiscardCount] = useState(0);
@@ -312,11 +341,16 @@ export default function Schedule({
   }, [shifts, draft]);
 
   function handleSelect(info: DateSelectInfo) {
+    const { jsEvent } = info;
+    const { x, y, time } = pressedAt.current;
+    const clicked =
+      jsEvent !== null &&
+      jsEvent.timeStamp - time < HOLD_MS &&
+      Math.hypot(jsEvent.clientX - x, jsEvent.clientY - y) < DRAG_DISTANCE;
     setDraft({
       ...EMPTY_SHIFT_DETAILS,
       id: crypto.randomUUID(),
-      start: info.start,
-      end: info.end,
+      ...newShiftTimes(info, clicked),
       allDay: info.allDay,
       isNew: true,
       revert: null,
@@ -328,6 +362,8 @@ export default function Schedule({
 
   function handleShiftClick(info: EventClickInfo) {
     const { event } = info;
+    // A new shift is already open, and has no saved details to show
+    if (draft?.isNew && draft.id === event.id) return;
     const start = event.start ?? new Date();
     const details = detailsFromEvent(event.extendedProps);
 
@@ -668,7 +704,16 @@ export default function Schedule({
       </div>
 
       <div className="relative min-w-0 flex-1">
-        <div className="absolute inset-0">
+        <div
+          className="absolute inset-0"
+          onPointerDownCapture={(event) => {
+            pressedAt.current = {
+              x: event.clientX,
+              y: event.clientY,
+              time: event.timeStamp,
+            };
+          }}
+        >
           <FullCalendar
             controller={calendar}
             plugins={[
@@ -682,6 +727,9 @@ export default function Schedule({
             height="100%"
             dayHeaderInnerClass={todayLabelClass}
             dayCellTopInnerClass={todayLabelClass}
+            // Empty time can be dragged over to create a shift (week, then month)
+            dayLaneClass="cursor-crosshair"
+            dayCellClass="cursor-crosshair"
             views={{
               timeGridWeek: {
                 titleFormat: {
@@ -691,7 +739,7 @@ export default function Schedule({
                 },
                 allDaySlot: false,
                 slotMinTime: "09:00",
-                slotMaxTime: "22:00",
+                slotMaxTime: `${CLOSING_HOUR}:00`,
                 nowIndicator: true,
                 expandRows: true,
                 // While dragging out a shift, only the shift itself shows, not

@@ -135,7 +135,7 @@ export default function ShiftPopup({
   const [editRequested, setEditRequested] = useState(draft.isNew);
   const editing = editRequested || draft.revert !== null;
 
-  const { id, start, end } = draft;
+  const { id, start, end, isNew } = draft;
   const inSeries = !draft.isNew && draft.recurrence !== null;
 
   const assignments = useShiftAssignments({
@@ -248,7 +248,12 @@ export default function ShiftPopup({
       if (event.key === "Escape") onDiscard();
     }
     function handlePointerDown(event: PointerEvent) {
-      if (!popupRef.current?.contains(event.target as Node)) onDiscard();
+      const target = event.target as Element;
+      if (popupRef.current?.contains(target)) return;
+      // A new shift can be moved and resized on the calendar before it's
+      // created, so pressing on it isn't a click outside.
+      if (isNew && target.closest(`.${shiftEventClass(id)}`)) return;
+      onDiscard();
     }
 
     document.addEventListener("keydown", handleKeyDown);
@@ -257,7 +262,7 @@ export default function ShiftPopup({
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("pointerdown", handlePointerDown);
     };
-  }, [onDiscard, suspended]);
+  }, [onDiscard, suspended, isNew, id]);
 
   const cardClassName =
     "flex min-h-0 flex-col rounded-lg border border-sandstone-400 bg-white shadow-[-4px_4px_10px_0_rgba(0,0,0,0.05)]";
