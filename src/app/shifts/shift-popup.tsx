@@ -12,7 +12,6 @@ import {
   BsCalendarEvent,
   BsClock,
   BsGeoAlt,
-  BsTrash,
 } from "react-icons/bs";
 import { SiGooglemeet } from "react-icons/si";
 import Field, { fieldClassName } from "@/components/field";
@@ -594,20 +593,6 @@ export default function ShiftPopup({
               >
                 Discard
               </button>
-              {!draft.isNew && (
-                <button
-                  type="button"
-                  onClick={remove}
-                  disabled={pending !== null}
-                  aria-label={
-                    pending === "delete" ? "Deleting shift" : "Delete shift"
-                  }
-                  title="Delete shift"
-                  className="flex h-9.5 cursor-pointer items-center rounded-lg px-2.5 text-red-700 transition-colors hover:bg-red-100 disabled:cursor-wait disabled:opacity-70"
-                >
-                  <BsTrash aria-hidden className="size-5" />
-                </button>
-              )}
             </div>
           </form>
         </>
