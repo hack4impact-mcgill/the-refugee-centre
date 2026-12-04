@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
 import dynamic from "next/dynamic";
 import {
   useCalendarController,
@@ -76,6 +76,17 @@ const DRAG_DISTANCE = 5;
 const HOLD_MS = 300;
 
 /**
+ * How long (ms) a shift takes to fade to see-through as a drag starts, and
+ * back to solid on release (see .shift-preview in calendar-palette.css)
+ */
+const SHIFT_FADE_MS = 220;
+/**
+ * How long (ms) after release the shift drawn in the preview's place counts
+ * as landing, for FullCalendar to draw it (it then fades in to solid)
+ */
+const LANDING_MS = 500;
+
+/**
  * Dragging, or pressing and holding, makes a shift of exactly the time selected.
  * A click only selects one time slot, so it makes a one-hour shift instead,
  * starting earlier if it would run past closing time.
@@ -103,17 +114,20 @@ function todayLabelClass({ isToday }: { isToday: boolean }) {
  * While dragging out a new shift or moving one, FullCalendar draws a mirror of
  * it under the pointer. That mirror looks provisional (see
  * calendar-palette.css) until released, when the shift is drawn solid again.
- * Resizing keeps the usual look. The open shift (`open`) is raised with a
- * shadow, and gets its outline too while its popup shows the form.
+ * Resizing keeps the usual look. The shift just released (`landingId`) fades
+ * back in to solid. The open shift (`open`) is raised with a shadow, and gets
+ * its outline too while its popup shows the form.
  */
 function shiftClass(
   info: EventDisplayInfo,
   open: { id: string; editing: boolean } | undefined,
+  landingId: string | undefined,
 ) {
   const isPreview = info.isMirror && !info.isResizing;
   const isOpen = open !== undefined && info.event.id === open.id;
   return [
     isPreview && "shift-preview",
+    !info.isMirror && info.event.id === landingId && "shift-landing",
     isOpen && "shift-open",
     (isPreview || (isOpen && open.editing)) && "shift-outlined",
   ]
@@ -268,6 +282,11 @@ export default function Schedule({
   // Where and when the mouse was last pressed on the calendar, to tell a click
   // from a drag or a hold
   const pressedAt = useRef({ x: 0, y: 0, time: 0 });
+  // When the shift preview (FullCalendar's mirror) of this press was first
+  // drawn, so each redraw carries on its fade; null until then.
+  const previewShownAt = useRef<number | null>(null);
+  // The shift drawn where a preview was released, which fades in to solid
+  const landing = useRef<{ id: string; until: number } | null>(null);
   // Bumped when edits are discarded, to remount the popup on its summary with
   // nothing left over from editing (e.g. volunteers placed but not assigned).
   const [discardCount, setDiscardCount] = useState(0);
@@ -349,6 +368,23 @@ export default function Schedule({
     ];
   }, [shifts, draft]);
 
+  /** Starts a shift preview's fade, or carries it on after a redraw */
+  function handlePreviewMount(el: HTMLElement) {
+    const now = performance.now();
+    previewShownAt.current ??= now;
+    el.style.setProperty(
+      "--shift-preview-delay",
+      `${previewShownAt.current - now}ms`,
+    );
+  }
+
+  /** On release, has the shift drawn in the preview's place fade in */
+  function land(id: string) {
+    if (previewShownAt.current === null) return;
+    previewShownAt.current = null;
+    landing.current = { id, until: performance.now() + LANDING_MS };
+  }
+
   function handleSelect(info: DateSelectInfo) {
     const { jsEvent } = info;
     const { x, y, time } = pressedAt.current;
@@ -356,9 +392,11 @@ export default function Schedule({
       jsEvent !== null &&
       jsEvent.timeStamp - time < HOLD_MS &&
       Math.hypot(jsEvent.clientX - x, jsEvent.clientY - y) < DRAG_DISTANCE;
+    const id = crypto.randomUUID();
+    land(id);
     setDraft({
       ...EMPTY_SHIFT_DETAILS,
-      id: crypto.randomUUID(),
+      id,
       ...newShiftTimes(info, clicked),
       allDay: info.allDay,
       isNew: true,
@@ -715,12 +753,14 @@ export default function Schedule({
       <div className="relative min-w-0 flex-1">
         <div
           className="absolute inset-0"
+          style={{ "--shift-fade": `${SHIFT_FADE_MS}ms` } as CSSProperties}
           onPointerDownCapture={(event) => {
             pressedAt.current = {
               x: event.clientX,
               y: event.clientY,
               time: event.timeStamp,
             };
+            previewShownAt.current = null;
           }}
         >
           <FullCalendar
@@ -774,11 +814,21 @@ export default function Schedule({
             selectable
             selectMirror
             eventClass={(info) =>
-              shiftClass(info, draft ? { id: draft.id, editing } : undefined)
+              shiftClass(
+                info,
+                draft ? { id: draft.id, editing } : undefined,
+                landing.current && performance.now() < landing.current.until
+                  ? landing.current.id
+                  : undefined,
+              )
             }
-            eventDidMount={({ el }) => trackShiftOutline(el)}
+            eventDidMount={({ el, isMirror, isResizing }) => {
+              trackShiftOutline(el);
+              if (isMirror && !isResizing) handlePreviewMount(el);
+            }}
             eventWillUnmount={({ el }) => untrackShiftOutline(el)}
             select={handleSelect}
+            eventDragStop={({ event }) => land(event.id)}
             eventClick={handleShiftClick}
             eventDrop={handleShiftChange}
             eventResize={handleShiftChange}

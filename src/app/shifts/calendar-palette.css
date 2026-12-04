@@ -52,16 +52,45 @@
 }
 
 /* A shift while it's being dragged out or moved: see-through with a dashed
-   outline. On release it's drawn solid like any other. The colours are set
-   inline by FullCalendar, hence !important. The theme also fades a shift
-   being moved; that's undone so moving looks the same as creating. */
+   outline. On release it's drawn solid like any other. The theme also fades a
+   shift being moved; that's undone so moving looks the same as creating.
+
+   It fades from solid to see-through as the drag starts, and back when it's
+   released (.shift-landing, on the shift drawn in its place). An animation
+   rather than a plain declaration, as only that beats FullCalendar's colour
+   without !important (which would stop it animating). The preview is redrawn
+   at every time slot, so each one starts --shift-preview-delay (negative)
+   into the fade: it carries on rather than starting over. */
 .shift-preview {
   opacity: 1 !important;
-  background-color: color-mix(
+  animation: shift-see-through var(--shift-fade) ease-out
+    var(--shift-preview-delay, 0ms) both;
+}
+
+.shift-landing {
+  animation: shift-solid var(--shift-fade) ease-out;
+}
+
+/* --shift-fade, the fade's length, is set from schedule.tsx */
+:root {
+  --shift-see-through: color-mix(
     in srgb,
     var(--fc-classic-event) 40%,
     transparent
-  ) !important;
+  );
+}
+
+/* Each from/to left out is the shift's own solid colour */
+@keyframes shift-see-through {
+  to {
+    background-color: var(--shift-see-through);
+  }
+}
+
+@keyframes shift-solid {
+  from {
+    background-color: var(--shift-see-through);
+  }
 }
 
 /* The open shift, raised with a shadow. It replaces the theme's white 1px ring
