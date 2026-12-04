@@ -146,7 +146,7 @@
 @keyframes shift-popup-enter {
   from {
     opacity: 0;
-    transform: translateX(var(--popup-enter-x, 0)) scale(0.96);
+    transform: translateX(var(--popup-enter-x, 0)) scale(0.9);
   }
 }
 
@@ -161,7 +161,7 @@
 @keyframes shift-popup-exit {
   to {
     opacity: 0;
-    transform: translateX(var(--popup-enter-x, 0)) scale(0.96);
+    transform: translateX(var(--popup-enter-x, 0)) scale(0.9);
   }
 }
 

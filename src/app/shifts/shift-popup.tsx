@@ -255,7 +255,7 @@ export default function ShiftPopup({
         // facing the shift, level with the shift's middle, and slides away
         // from it (.shift-popup-enter in calendar-palette.css).
         transformOrigin: `${flipped ? "right" : "left"} ${anchorMiddle - top}px`,
-        "--popup-enter-x": `${flipped ? 6 : -6}px`,
+        "--popup-enter-x": `${flipped ? 8 : -8}px`,
       } as CSSProperties);
     }
 
