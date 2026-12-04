@@ -7,13 +7,13 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import Image from "next/image";
 import {
   BsArrowRepeat,
   BsCalendarEvent,
   BsClock,
   BsGeoAlt,
 } from "react-icons/bs";
-import { SiGooglemeet } from "react-icons/si";
 import Field, { fieldClassName } from "@/components/field";
 import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
@@ -427,9 +427,12 @@ export default function ShiftPopup({
                       type="button"
                       className={`${fieldClassName} cursor-pointer justify-start! text-left text-body1 text-navy-900 transition-colors hover:bg-sandstone-200`}
                     >
-                      <SiGooglemeet
-                        aria-hidden
-                        className="size-4 shrink-0 text-sandstone-600"
+                      <Image
+                        src="/google-meet.svg"
+                        alt=""
+                        width={88}
+                        height={72}
+                        className="h-auto w-4 shrink-0"
                       />
                       Add Google Meet video conferencing
                     </button>
