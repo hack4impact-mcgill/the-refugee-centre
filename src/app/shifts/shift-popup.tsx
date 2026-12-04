@@ -591,7 +591,7 @@ export default function ShiftPopup({
                 onClick={onDiscard}
                 className="h-9.5 cursor-pointer rounded-lg border border-navy-900 px-3 py-2 text-body1 leading-5.5 text-navy-900 transition-colors hover:bg-sandstone-300"
               >
-                Discard
+                Cancel
               </button>
             </div>
           </form>
