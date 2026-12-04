@@ -88,7 +88,7 @@ const LANDING_MS = 500;
 
 /**
  * Dragging, or pressing and holding, makes a shift of exactly the time selected.
- * A click only selects one time slot, so it makes a one-hour shift instead,
+ * A click only selects one 15-minute step, so it makes a one-hour shift instead,
  * starting earlier if it would run past closing time.
  */
 function newShiftTimes(
@@ -102,6 +102,11 @@ function newShiftTimes(
   closing.setHours(CLOSING_HOUR, 0, 0, 0);
   const newEnd = Math.min(start.getTime() + HOUR_MS, closing.getTime());
   return { start: new Date(newEnd - HOUR_MS), end: new Date(newEnd) };
+}
+
+/** Hides the grid's line at each half hour (FullCalendar's minor slots) */
+function halfHourLineClass({ isMinor }: { isMinor: boolean }) {
+  return isMinor ? "slot-line-hidden" : "";
 }
 
 function todayLabelClass({ isToday }: { isToday: boolean }) {
@@ -761,6 +766,11 @@ export default function Schedule({
                 allDaySlot: false,
                 slotMinTime: "09:00",
                 slotMaxTime: `${CLOSING_HOUR}:00`,
+                // Shifts are dragged out, moved and resized by the quarter
+                // hour, though the grid only has a line every hour.
+                snapDuration: "00:15",
+                slotLaneClass: halfHourLineClass,
+                slotHeaderClass: halfHourLineClass,
                 nowIndicator: true,
                 expandRows: true,
                 // While dragging out a shift, only the shift itself shows, not

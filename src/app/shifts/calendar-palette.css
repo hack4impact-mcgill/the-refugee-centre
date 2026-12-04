@@ -51,6 +51,13 @@
   --fc-classic-strong-border: var(--color-sandstone-500);
 }
 
+/* The week view's half-hour line (a minor slot's dotted border), hidden so
+   only the hour lines show. Beats the theme's border colour by coming after
+   it. */
+.slot-line-hidden {
+  border-color: transparent;
+}
+
 /* A shift while it's being dragged out or moved: see-through with a dashed
    outline. On release it's drawn solid like any other. The theme also fades a
    shift being moved; that's undone so moving looks the same as creating.
