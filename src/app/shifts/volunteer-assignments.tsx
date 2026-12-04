@@ -16,6 +16,7 @@ import {
   BsPlusCircle,
   BsSearch,
 } from "react-icons/bs";
+import { FaMagic } from "react-icons/fa";
 import {
   fitCheckFor,
   initialsOf,
@@ -371,10 +372,11 @@ export default function VolunteerAssignments({
         <button
           type="button"
           disabled
-          title="Coming soon"
-          className="h-9.5 shrink-0 cursor-not-allowed rounded-lg bg-navy-400 px-2.5 text-body2 text-navy-900"
+          aria-label="Auto-assign volunteers"
+          title="Auto-assign volunteers (coming soon)"
+          className="flex size-9.5 shrink-0 cursor-not-allowed items-center justify-center rounded-lg bg-navy-400 text-navy-900"
         >
-          Auto-assign volunteers
+          <FaMagic aria-hidden className="size-4.5" />
         </button>
       </div>
 
