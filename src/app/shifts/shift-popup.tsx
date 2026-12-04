@@ -58,19 +58,16 @@ function clampToViewport(value: number, max: number) {
   );
 }
 
-/**
- * React removes a closed popup at once, so to animate it out, a copy of it is
- * left in its place, playing the appearing animation backwards
- * (.shift-popup-exit in calendar-palette.css), then removed. The copy is inert
- * and hidden from assistive tech, and drops its ids so they stay unique.
- *
- * It's taken while the popup is still on the page, but only shown once React
- * has actually removed the popup: in development, Strict Mode runs the
- * unmount cleanup once on a popup that stays.
- */
-function animateOut(popup: HTMLElement) {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+function reducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
+/**
+ * A still copy of the popup as it looks now, to animate out of the way while
+ * the popup itself changes or goes. It's inert and hidden from assistive tech,
+ * and drops its ids so they stay unique; it isn't on the page until appended.
+ */
+function copyOf(popup: HTMLElement) {
   const ghost = popup.cloneNode(true) as HTMLElement;
   // A copy carries attributes, not what was typed or ticked since
   const fields = popup.querySelectorAll("input, textarea");
@@ -82,7 +79,71 @@ function animateOut(popup: HTMLElement) {
   ghost.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
   ghost.inert = true;
   ghost.setAttribute("aria-hidden", "true");
-  ghost.classList.replace("shift-popup-enter", "shift-popup-exit");
+  // Not to replay the popup's appearing
+  ghost.classList.remove("shift-popup-enter");
+  return ghost;
+}
+
+/** The popup's top and height as laid out, without any animation's effects */
+function layoutBox(popup: HTMLElement) {
+  return {
+    top: parseFloat(getComputedStyle(popup).top),
+    height: popup.offsetHeight,
+  };
+}
+
+/** How long (ms) the summary takes to grow into the form */
+const EDIT_MORPH_MS = 220;
+
+/**
+ * Clicking Edit swaps the summary for the form, a taller view the popup is
+ * re-centred for. Rather than jump, the popup's frame grows from where the
+ * summary was to its new place and size (moved up by `translate`, its bottom
+ * cut off by `clip-path`, both easing to nothing), while a copy of the summary
+ * fades out over it. Clipped rather than scaled, so the form is never
+ * squashed.
+ */
+function morphIntoForm(
+  popup: HTMLElement,
+  summary: { top: number; height: number; ghost: HTMLElement },
+) {
+  const form = layoutBox(popup);
+  popup.animate(
+    [
+      {
+        translate: `0 ${summary.top - form.top}px`,
+        clipPath: `inset(0 0 ${Math.max(0, form.height - summary.height)}px 0 round 8px)`,
+      },
+      { translate: "0 0", clipPath: "inset(0 0 0 0 round 8px)" },
+    ],
+    { duration: EDIT_MORPH_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+  );
+
+  const { ghost } = summary;
+  document.body.append(ghost);
+  ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: EDIT_MORPH_MS * 0.6,
+    easing: "ease-out",
+    fill: "forwards",
+  }).onfinish = () => ghost.remove();
+  // In case the animation never ends (e.g. the tab is hidden)
+  setTimeout(() => ghost.remove(), 1000);
+}
+
+/**
+ * React removes a closed popup at once, so to animate it out, a copy of it is
+ * left in its place, playing the appearing animation backwards
+ * (.shift-popup-exit in calendar-palette.css), then removed.
+ *
+ * It's taken while the popup is still on the page, but only shown once React
+ * has actually removed the popup: in development, Strict Mode runs the
+ * unmount cleanup once on a popup that stays.
+ */
+function animateOut(popup: HTMLElement) {
+  if (reducedMotion()) return;
+
+  const ghost = copyOf(popup);
+  ghost.classList.add("shift-popup-exit");
 
   queueMicrotask(() => {
     if (popup.isConnected) return;
@@ -167,6 +228,21 @@ export default function ShiftPopup({
   // straight into the form.
   const [editRequested, setEditRequested] = useState(draft.isNew);
   const editing = editRequested || draft.revert !== null;
+
+  // Where the summary was when Edit was clicked, for the form to grow from
+  const summaryBefore = useRef<{
+    top: number;
+    height: number;
+    ghost: HTMLElement;
+  } | null>(null);
+
+  function edit() {
+    const popup = popupRef.current;
+    if (popup && !reducedMotion()) {
+      summaryBefore.current = { ...layoutBox(popup), ghost: copyOf(popup) };
+    }
+    setEditRequested(true);
+  }
 
   // The shift on the calendar only gets its moving outline while editing.
   // Before paint, so a shift opened on its summary never flashes it.
@@ -280,6 +356,16 @@ export default function ShiftPopup({
     return () => observer.disconnect();
   }, [id, start, end, tab, confirming, editing]);
 
+  // Once the form is placed (which sets `position`, a render after the one
+  // that swaps in the form), it grows from where the summary was.
+  useLayoutEffect(() => {
+    const popup = popupRef.current;
+    const summary = summaryBefore.current;
+    if (!popup || !summary) return;
+    summaryBefore.current = null;
+    morphIntoForm(popup, summary);
+  }, [position]);
+
   // Closing (by any means, including switching to another shift, which
   // remounts the popup) animates it out. A layout effect, so its cleanup runs
   // while the popup is still on the page to be copied.
@@ -366,7 +452,7 @@ export default function ShiftPopup({
             assignments={assignments}
             deleting={pending === "delete"}
             editButtonRef={editButtonRef}
-            onEdit={() => setEditRequested(true)}
+            onEdit={edit}
             onDelete={remove}
             onDuplicate={onDuplicate}
             onClose={onDiscard}
