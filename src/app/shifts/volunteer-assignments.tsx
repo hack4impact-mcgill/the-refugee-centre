@@ -260,7 +260,7 @@ export default function VolunteerAssignments({
       {draft.isNew && (
         <p className="flex items-center gap-2 rounded-lg bg-navy-200 px-3 py-2 text-body2 text-navy-800">
           <BsInfoCircle aria-hidden className="size-4 shrink-0" />
-          Create the shift first, then you can assign volunteers to it.
+          Create the shift first to assign volunteers.
         </p>
       )}
 
