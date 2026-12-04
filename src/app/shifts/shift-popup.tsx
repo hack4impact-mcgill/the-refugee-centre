@@ -84,11 +84,6 @@ type ShiftPopupProps = {
   onDelete: (scope: SeriesScope) => void;
   /** Closes the popup, throwing away any unsaved changes */
   onDiscard: () => void;
-  /**
-   * Throws away the unsaved changes to a saved shift and shows its summary
-   * again (schedule.tsx remounts the popup with the saved shift).
-   */
-  onDiscardEdits: () => void;
   /** Opens an unsaved copy of the shift on the next day, to edit and create */
   onDuplicate: () => void;
   /** Whenever the popup switches between the summary and the form */
@@ -110,7 +105,6 @@ export default function ShiftPopup({
   onSave,
   onDelete,
   onDiscard,
-  onDiscardEdits,
   onDuplicate,
   onEditingChange,
   suspended = false,
@@ -593,11 +587,9 @@ export default function ShiftPopup({
                       : "Save shift"}
                 </button>
               )}
-              {/* A new shift has no summary to go back to, so discarding
-                  closes the popup. */}
               <button
                 type="button"
-                onClick={draft.isNew ? onDiscard : onDiscardEdits}
+                onClick={onDiscard}
                 className="h-9.5 cursor-pointer rounded-lg border border-navy-900 px-3 py-2 text-body1 leading-5.5 text-navy-900 transition-colors hover:bg-sandstone-300"
               >
                 Discard

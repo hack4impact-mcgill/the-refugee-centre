@@ -287,9 +287,6 @@ export default function Schedule({
   const previewShownAt = useRef<number | null>(null);
   // The shift drawn where a preview was released, which fades in to solid
   const landing = useRef<{ id: string; until: number } | null>(null);
-  // Bumped when edits are discarded, to remount the popup on its summary with
-  // nothing left over from editing (e.g. volunteers placed but not assigned).
-  const [discardCount, setDiscardCount] = useState(0);
   const [pending, setPending] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Set when saving or deleting the open shift needs a second confirmation
@@ -462,31 +459,6 @@ export default function Schedule({
     draft?.revert?.();
     setDraft(null);
     setConfirming(null);
-  }
-
-  /** Undoes the edits to a saved shift, keeping its popup open on the summary */
-  function discardEdits() {
-    if (!draft) return;
-    draft.revert?.();
-    setConfirming(null);
-    const saved = shifts.find((shift) => shift.id === draft.id);
-    if (!saved) {
-      setDraft(null);
-      return;
-    }
-    const start = new Date(saved.start);
-    setDraft({
-      ...saved.extendedProps,
-      id: saved.id,
-      start,
-      end: new Date(saved.end),
-      allDay: saved.allDay,
-      isNew: false,
-      revert: null,
-      repeat: repeatOf(saved.extendedProps.recurrence),
-      savedStart: start,
-    });
-    setDiscardCount((count) => count + 1);
   }
 
   /**
@@ -838,7 +810,7 @@ export default function Schedule({
 
       {draft && (
         <ShiftPopup
-          key={`${draft.id}:${discardCount}:${offersSent}`}
+          key={`${draft.id}:${offersSent}`}
           draft={draft}
           positions={positions}
           volunteers={volunteers}
@@ -854,7 +826,6 @@ export default function Schedule({
           onSave={saveDraft}
           onDelete={(scope) => deleteDraft({ scope })}
           onDiscard={discardDraft}
-          onDiscardEdits={discardEdits}
           onDuplicate={duplicateDraft}
           onEditingChange={setEditing}
           suspended={confirming !== null}
