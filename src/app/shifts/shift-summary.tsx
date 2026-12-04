@@ -27,13 +27,14 @@ import type { ShiftAssignments } from "./use-shift-assignments";
 const iconButtonClassName =
   "flex size-8 cursor-pointer items-center justify-center rounded-full text-navy-900 transition-colors hover:bg-sandstone-300 disabled:cursor-wait disabled:opacity-70";
 
-/** "TRC · 2107 Rue…", "Offsite · 123 Main St", "Remote" */
-function locationLine({ location, address }: ShiftDraft) {
-  if (location === "TRC") return `TRC · ${TRC_ADDRESS}`;
-  if (location === "Offsite") {
-    return address.trim() ? `Offsite · ${address.trim()}` : "Offsite";
-  }
-  return "Remote";
+/**
+ * One line each: "The Refugee Centre" then its address at TRC, just the
+ * address for Offsite ("Offsite" if none was given), or "Remote"
+ */
+function locationLines({ location, address }: ShiftDraft) {
+  if (location === "TRC") return ["The Refugee Centre", TRC_ADDRESS];
+  if (location === "Offsite") return [address.trim() || "Offsite"];
+  return ["Remote"];
 }
 
 /** "1 volunteer · French required · Arabic preferred" */
@@ -155,7 +156,9 @@ export default function ShiftSummary({
         )}
 
         <Row icon={BsGeoAlt} label="Location">
-          {locationLine(draft)}
+          {locationLines(draft).map((line) => (
+            <span key={line}>{line}</span>
+          ))}
         </Row>
 
         <Row icon={BsPersonFill} label="Volunteers">

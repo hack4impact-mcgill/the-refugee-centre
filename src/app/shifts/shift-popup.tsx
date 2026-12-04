@@ -7,14 +7,13 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import Image from "next/image";
 import {
   BsArrowRepeat,
   BsCalendarEvent,
   BsClock,
   BsGeoAlt,
-  BsTrash,
 } from "react-icons/bs";
-import { SiGooglemeet } from "react-icons/si";
 import Field, { fieldClassName } from "@/components/field";
 import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
@@ -84,11 +83,6 @@ type ShiftPopupProps = {
   onDelete: (scope: SeriesScope) => void;
   /** Closes the popup, throwing away any unsaved changes */
   onDiscard: () => void;
-  /**
-   * Throws away the unsaved changes to a saved shift and shows its summary
-   * again (schedule.tsx remounts the popup with the saved shift).
-   */
-  onDiscardEdits: () => void;
   /** Opens an unsaved copy of the shift on the next day, to edit and create */
   onDuplicate: () => void;
   /** Whenever the popup switches between the summary and the form */
@@ -110,7 +104,6 @@ export default function ShiftPopup({
   onSave,
   onDelete,
   onDiscard,
-  onDiscardEdits,
   onDuplicate,
   onEditingChange,
   suspended = false,
@@ -434,9 +427,12 @@ export default function ShiftPopup({
                       type="button"
                       className={`${fieldClassName} cursor-pointer justify-start! text-left text-body1 text-navy-900 transition-colors hover:bg-sandstone-200`}
                     >
-                      <SiGooglemeet
-                        aria-hidden
-                        className="size-4 shrink-0 text-sandstone-600"
+                      <Image
+                        src="/google-meet.svg"
+                        alt=""
+                        width={88}
+                        height={72}
+                        className="h-auto w-4 shrink-0"
                       />
                       Add Google Meet video conferencing
                     </button>
@@ -593,29 +589,13 @@ export default function ShiftPopup({
                       : "Save shift"}
                 </button>
               )}
-              {/* A new shift has no summary to go back to, so discarding
-                  closes the popup. */}
               <button
                 type="button"
-                onClick={draft.isNew ? onDiscard : onDiscardEdits}
+                onClick={onDiscard}
                 className="h-9.5 cursor-pointer rounded-lg border border-navy-900 px-3 py-2 text-body1 leading-5.5 text-navy-900 transition-colors hover:bg-sandstone-300"
               >
-                Discard
+                Cancel
               </button>
-              {!draft.isNew && (
-                <button
-                  type="button"
-                  onClick={remove}
-                  disabled={pending !== null}
-                  aria-label={
-                    pending === "delete" ? "Deleting shift" : "Delete shift"
-                  }
-                  title="Delete shift"
-                  className="flex h-9.5 cursor-pointer items-center rounded-lg px-2.5 text-red-700 transition-colors hover:bg-red-100 disabled:cursor-wait disabled:opacity-70"
-                >
-                  <BsTrash aria-hidden className="size-5" />
-                </button>
-              )}
             </div>
           </form>
         </>
