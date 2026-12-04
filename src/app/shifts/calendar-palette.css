@@ -133,8 +133,41 @@
   }
 }
 
+/* The shift popup appearing: it fades in and grows out of the shift it opened
+   from, sliding a few pixels away from it. Quicker than the shift's lift, so
+   it's ready to read while the shift is still rising. Its origin and slide
+   direction (--popup-enter-x) are set by shift-popup.tsx, from which side of
+   the shift it sits on. It plays once, when the popup mounts (once per shift),
+   so moving it to fit later doesn't replay it. */
+.shift-popup-enter {
+  animation: shift-popup-enter 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes shift-popup-enter {
+  from {
+    opacity: 0;
+    transform: translateX(var(--popup-enter-x, 0)) scale(0.96);
+  }
+}
+
+/* Closing plays it backwards, shrinking back into the shift, and quicker, so
+   the calendar is clear again right away. It plays on a copy of the popup left
+   behind by shift-popup.tsx, which removes the copy when it ends. */
+.shift-popup-exit {
+  pointer-events: none;
+  animation: shift-popup-exit 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes shift-popup-exit {
+  to {
+    opacity: 0;
+    transform: translateX(var(--popup-enter-x, 0)) scale(0.96);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .shift-open {
+  .shift-open,
+  .shift-popup-enter {
     animation: none;
   }
 

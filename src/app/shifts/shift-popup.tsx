@@ -58,6 +58,43 @@ function clampToViewport(value: number, max: number) {
   );
 }
 
+/**
+ * React removes a closed popup at once, so to animate it out, a copy of it is
+ * left in its place, playing the appearing animation backwards
+ * (.shift-popup-exit in calendar-palette.css), then removed. The copy is inert
+ * and hidden from assistive tech, and drops its ids so they stay unique.
+ *
+ * It's taken while the popup is still on the page, but only shown once React
+ * has actually removed the popup: in development, Strict Mode runs the
+ * unmount cleanup once on a popup that stays.
+ */
+function animateOut(popup: HTMLElement) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  const ghost = popup.cloneNode(true) as HTMLElement;
+  // A copy carries attributes, not what was typed or ticked since
+  const fields = popup.querySelectorAll("input, textarea");
+  ghost.querySelectorAll("input, textarea").forEach((field, i) => {
+    const original = fields[i] as HTMLInputElement;
+    (field as HTMLInputElement).value = original.value;
+    (field as HTMLInputElement).checked = original.checked;
+  });
+  ghost.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+  ghost.inert = true;
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.classList.replace("shift-popup-enter", "shift-popup-exit");
+
+  queueMicrotask(() => {
+    if (popup.isConnected) return;
+    document.body.append(ghost);
+    ghost.addEventListener("animationend", (event) => {
+      if (event.target === ghost) ghost.remove();
+    });
+    // In case the animation never ends (e.g. the tab is hidden)
+    setTimeout(() => ghost.remove(), 1000);
+  });
+}
+
 const TABS = [
   { id: "info", label: "Shift information" },
   { id: "volunteers", label: "Volunteers" },
@@ -195,21 +232,31 @@ export default function ShiftPopup({
           ?.getBoundingClientRect() ??
         new DOMRect(window.innerWidth / 2, window.innerHeight / 2);
 
-      const { width, height } = popup.getBoundingClientRect();
+      // Its layout size: the bounding rect would be shrunk by the scale it
+      // grows from as it appears.
+      const width = popup.offsetWidth;
+      const height = popup.offsetHeight;
 
       // Prefer the right of the shift, flip to the left when it doesn't fit.
       let left = anchor.right + POPUP_GAP;
-      if (left + width > window.innerWidth - POPUP_GAP) {
-        left = anchor.left - width - POPUP_GAP;
-      }
+      const flipped = left + width > window.innerWidth - POPUP_GAP;
+      if (flipped) left = anchor.left - width - POPUP_GAP;
+
+      const anchorMiddle = anchor.top + anchor.height / 2;
+      const top = clampToViewport(
+        anchorMiddle - height / 2,
+        window.innerHeight - height,
+      );
 
       setPosition({
         left: clampToViewport(left, window.innerWidth - width),
-        top: clampToViewport(
-          anchor.top + anchor.height / 2 - height / 2,
-          window.innerHeight - height,
-        ),
-      });
+        top,
+        // The popup grows out of the shift as it appears: from its edge
+        // facing the shift, level with the shift's middle, and slides away
+        // from it (.shift-popup-enter in calendar-palette.css).
+        transformOrigin: `${flipped ? "right" : "left"} ${anchorMiddle - top}px`,
+        "--popup-enter-x": `${flipped ? 6 : -6}px`,
+      } as CSSProperties);
     }
 
     place(popup);
@@ -218,8 +265,12 @@ export default function ShiftPopup({
     // popup where it is, so the button just clicked stays under the pointer,
     // and only moves it up as far as it needs to stay on screen.
     function keepOnScreen(popup: HTMLDivElement) {
-      const { top, height } = popup.getBoundingClientRect();
-      const fitted = clampToViewport(top, window.innerHeight - height);
+      // Layout values, unaffected by the appearing animation's scale
+      const top = parseFloat(getComputedStyle(popup).top);
+      const fitted = clampToViewport(
+        top,
+        window.innerHeight - popup.offsetHeight,
+      );
       if (fitted !== top) {
         setPosition((current) => ({ ...current, top: fitted }));
       }
@@ -228,6 +279,16 @@ export default function ShiftPopup({
     observer.observe(popup);
     return () => observer.disconnect();
   }, [id, start, end, tab, confirming, editing]);
+
+  // Closing (by any means, including switching to another shift, which
+  // remounts the popup) animates it out. A layout effect, so its cleanup runs
+  // while the popup is still on the page to be copied.
+  useLayoutEffect(() => {
+    const popup = popupRef.current;
+    return () => {
+      if (popup) animateOut(popup);
+    };
+  }, []);
 
   // FullCalendar's drag cleanup blurs the page right after the drop, so wait a
   // frame before taking focus, otherwise the title field loses it again.
@@ -278,7 +339,7 @@ export default function ShiftPopup({
         draft.isNew ? "New shift" : editing ? "Edit shift" : "Shift details"
       }
       style={position}
-      className="fixed z-50 flex max-h-[calc(100vh-2rem)] w-100 flex-col"
+      className="shift-popup-enter fixed z-50 flex max-h-[calc(100vh-2rem)] w-100 flex-col"
     >
       {confirming ? (
         <div className={cardClassName}>
