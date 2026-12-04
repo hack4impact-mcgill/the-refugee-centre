@@ -120,8 +120,9 @@ function todayLabelClass({ isToday }: { isToday: boolean }) {
  * it under the pointer. That mirror looks provisional (see
  * calendar-palette.css) until released, when the shift is drawn solid again.
  * Resizing keeps the usual look. The shift just released (`landingId`) fades
- * back in to solid. The open shift (`open`) is raised with a shadow, and gets
- * its outline too while its popup shows the form.
+ * back in to solid. The open shift (`open`) lifts up with a shadow, and gets
+ * its outline too while its popup shows the form. Every shift has `shift`, so
+ * the open one's shadow eases back down when it closes.
  */
 function shiftClass(
   info: EventDisplayInfo,
@@ -131,6 +132,7 @@ function shiftClass(
   const isPreview = info.isMirror && !info.isResizing;
   const isOpen = open !== undefined && info.event.id === open.id;
   return [
+    "shift",
     isPreview && "shift-preview",
     !info.isMirror && info.event.id === landingId && "shift-landing",
     isOpen && "shift-open",
