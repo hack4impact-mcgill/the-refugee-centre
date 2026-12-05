@@ -155,7 +155,7 @@ export default function VolunteerAssignments({
     draft.volunteersNeeded - active.length - placed.length,
   );
 
-  // Including rows still animating out when the number is lowered
+  // Includes rows still animating out
   const emptyRowList = useEmptyRows(emptyRows, draft.volunteersNeeded);
 
   // Only rebuilt when the shift's position, languages or times change

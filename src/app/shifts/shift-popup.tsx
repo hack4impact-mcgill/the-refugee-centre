@@ -151,8 +151,7 @@ export default function ShiftPopup({
   const [editRequested, setEditRequested] = useState(draft.isNew);
   const editing = editRequested || draft.revert !== null;
 
-  // Animates closing, and switching view by wrapping the state change in
-  // `resizing` (popup-motion.ts)
+  // Wrap view changes in `resizing` to animate them
   const resizing = usePopupMotion(popupRef, (popup) =>
     keepOnScreen(popup, setPosition),
   );
@@ -177,7 +176,7 @@ export default function ShiftPopup({
   const assigning =
     tab === "volunteers" && assignments.selectedPlaced.length > 0;
 
-  // Adds or removes rows, which animate themselves (empty-row.tsx)
+  // The rows animate themselves (empty-row.tsx)
   function changeVolunteersNeeded(volunteersNeeded: number) {
     assignments.fitTo(volunteersNeeded);
     onChange({ volunteersNeeded });
@@ -222,8 +221,7 @@ export default function ShiftPopup({
           ?.getBoundingClientRect() ??
         new DOMRect(window.innerWidth / 2, window.innerHeight / 2);
 
-      // Its layout size: the bounding rect would be shrunk by the scale it
-      // grows from as it appears.
+      // Layout size, unaffected by the appearing animation
       const width = popup.offsetWidth;
       const height = popup.offsetHeight;
 
@@ -241,16 +239,13 @@ export default function ShiftPopup({
       setPosition({
         left: clampToViewport(left, window.innerWidth - width),
         top,
-        // Its edge facing the shift, level with the shift's middle
         ...appearFrom(flipped ? "right" : "left", anchorMiddle - top),
       });
     }
 
     place(popup);
 
-    // Growing or shrinking otherwise (rows of volunteers added). Applied
-    // before the frame is painted, so a popup growing row by row past the
-    // bottom of the screen rises smoothly with it rather than a frame late.
+    // Other resizes (rows added); before paint, so it never lags a frame
     const observer = new ResizeObserver(() =>
       flushSync(() => keepOnScreen(popup, setPosition)),
     );
@@ -263,9 +258,11 @@ export default function ShiftPopup({
   // schedule.tsx remounts the popup for each shift, so this only reruns when
   // switching from the summary to the form.
   useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      (editing ? titleRef : editButtonRef).current?.focus(),
-    );
+    const frame = requestAnimationFrame(() => {
+      if (editing) titleRef.current?.focus();
+      // No focus ring, which the browser would show only sometimes
+      else editButtonRef.current?.focus({ focusVisible: false });
+    });
     return () => cancelAnimationFrame(frame);
   }, [editing]);
 

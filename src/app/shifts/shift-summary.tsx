@@ -24,8 +24,9 @@ import {
 } from "@/lib/shifts";
 import type { ShiftAssignments } from "./use-shift-assignments";
 
+// Keyboard focus shows the hover background, not an outline
 const iconButtonClassName =
-  "flex size-8 cursor-pointer items-center justify-center rounded-full text-navy-900 transition-colors hover:bg-sandstone-300 disabled:cursor-wait disabled:opacity-70";
+  "flex size-8 cursor-pointer items-center justify-center rounded-full text-navy-900 outline-none transition-colors hover:bg-sandstone-300 focus-visible:bg-sandstone-300 disabled:cursor-wait disabled:opacity-70";
 
 /**
  * One line each: "The Refugee Centre" then its address at TRC, just the

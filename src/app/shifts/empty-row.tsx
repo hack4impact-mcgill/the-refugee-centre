@@ -9,27 +9,14 @@ import {
 } from "react";
 import { reducedMotion, SETTLE_EASING } from "./popup-motion";
 
-/** How long (ms) an empty row's space takes to open or close */
 const ROW_SPACE_MS = 180;
-/** How long (ms) an empty row takes to fade in or out */
 const ROW_FADE_MS = 180;
-/**
- * How small an empty row is as it starts to fade in or finishes fading out:
- * it pops out of its middle, and shrinks back into it. No bigger than its
- * full size on the way, or it would reach past the panel's edges and bring
- * up a scrollbar.
- */
+// Not above 1, or the row overflows the panel and shows a scrollbar
 const ROW_POP_SCALE = 0.75;
 
 const rowDuration = () => (reducedMotion() ? 0 : ROW_SPACE_MS + ROW_FADE_MS);
 
-/**
- * A row's space, open and closed: its height, then the gap before it in the
- * list. Clipped while animating: the row's button keeps its full height, and
- * sticking out below the shorter row it would reach past the bottom of the
- * scrolling volunteers panel, showing a scrollbar for a moment (which narrows
- * everything in the panel).
- */
+/** Height and gap, open and closed; clipped so no scrollbar flashes */
 function rowSpace(row: HTMLLIElement) {
   const gap = parseFloat(getComputedStyle(row.parentElement!).rowGap) || 0;
   return {
@@ -43,12 +30,8 @@ function rowSpace(row: HTMLLIElement) {
 }
 
 /**
- * One of the shift's empty rows. Raising the preferred number of volunteers
- * (`entering`) first opens up the row's space, pushing what's below down, and
- * then fades and grows the row in. Lowering it (`leaving`) plays that
- * backwards: the row fades and shrinks out, then its space closes, and then
- * `onLeft` is called to take it away. Nothing else in the list moves but
- * what's below the row.
+ * An empty volunteer row. Entering: its space opens, then it pops in.
+ * Leaving: it pops out, then its space closes and `onLeft` is called.
  */
 export default function EmptyRow({
   entering,
@@ -56,7 +39,7 @@ export default function EmptyRow({
   onLeft,
   children,
 }: {
-  /** Read once, when the row first renders */
+  /** Only read on mount */
   entering: boolean;
   leaving: boolean;
   onLeft: () => void;
@@ -106,7 +89,7 @@ export default function EmptyRow({
       ],
       { duration: rowDuration(), fill: "forwards" },
     );
-    // (Rejected when cancelled: the row came back before it was gone.)
+    // Rejects if cancelled because the row came back
     animation.finished.then(onLeft, () => {});
     return () => animation.cancel();
   }, [leaving, onLeft]);
@@ -119,13 +102,10 @@ export default function EmptyRow({
 }
 
 /**
- * The empty rows to render, each with its key and EmptyRow's props. Rows the
- * preferred number of volunteers adds come in (the last ones); rows it takes
- * away stay after the others until they've gone out. Placing a volunteer in a
- * row, or taking one out, swaps rows without animating.
+ * Props for each empty row to render. Rows added by raising the number enter;
+ * rows removed by lowering it stay until they've left.
  */
 export function useEmptyRows(emptyRows: number, volunteersNeeded: number) {
-  // The rows as last shown
   const [shown, setShown] = useState({
     needed: volunteersNeeded,
     empty: emptyRows,
@@ -135,7 +115,7 @@ export function useEmptyRows(emptyRows: number, volunteersNeeded: number) {
   if (shown.needed !== volunteersNeeded || shown.empty !== emptyRows) {
     const added =
       shown.needed !== volunteersNeeded ? emptyRows - shown.empty : 0;
-    // Rows on their way out come back before any new ones are added
+    // Leaving rows come back before new ones are added
     const back = Math.min(shown.leaving, Math.max(0, added));
     setShown({
       needed: volunteersNeeded,
