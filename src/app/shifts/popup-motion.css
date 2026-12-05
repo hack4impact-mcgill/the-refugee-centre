@@ -1,0 +1,41 @@
+/* The shift popup's appearing and disappearing, used by popup-motion.ts. */
+
+/* Appearing: it fades in and grows out of the shift it opened from, sliding a
+   few pixels away from it. Quicker than the shift's lift (.shift-open in
+   calendar-palette.css), so it's ready to read while the shift is still
+   rising. Its origin and slide direction (--popup-enter-x) come from
+   appearFrom() in popup-motion.ts, from which side of the shift it sits on. It
+   plays once, when the popup mounts (once per shift), so moving it to fit
+   later doesn't replay it. */
+.shift-popup-enter {
+  animation: shift-popup-enter 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes shift-popup-enter {
+  from {
+    opacity: 0;
+    transform: translateX(var(--popup-enter-x, 0)) scale(0.9);
+  }
+}
+
+/* Closing plays it backwards, shrinking back into the shift, and quicker, so
+   the calendar is clear again right away. It plays on a copy of the popup left
+   behind by popup-motion.ts, which removes the copy when it ends (and skips it
+   when less motion is asked for). */
+.shift-popup-exit {
+  pointer-events: none;
+  animation: shift-popup-exit 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes shift-popup-exit {
+  to {
+    opacity: 0;
+    transform: translateX(var(--popup-enter-x, 0)) scale(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shift-popup-enter {
+    animation: none;
+  }
+}

@@ -37,6 +37,7 @@ import {
   shiftEventClass,
   type ShiftDraft,
 } from "@/lib/shifts";
+import { appearFrom, layoutBox, usePopupMotion } from "./popup-motion";
 import PositionCombobox from "./position-combobox";
 import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
@@ -61,54 +62,6 @@ function clampToViewport(value: number, max: number) {
   );
 }
 
-function reducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-/**
- * A still copy of the popup as it looks now, to animate out of the way while
- * the popup itself changes or goes. It's inert and hidden from assistive tech,
- * and drops its ids so they stay unique; it isn't on the page until appended.
- */
-function copyOf(popup: HTMLElement) {
-  const ghost = popup.cloneNode(true) as HTMLElement;
-  // A copy carries attributes, not what was typed or ticked since
-  const fields = popup.querySelectorAll("input, textarea");
-  ghost.querySelectorAll("input, textarea").forEach((field, i) => {
-    const original = fields[i] as HTMLInputElement;
-    (field as HTMLInputElement).value = original.value;
-    (field as HTMLInputElement).checked = original.checked;
-  });
-  ghost.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-  ghost.inert = true;
-  ghost.setAttribute("aria-hidden", "true");
-  // Not to replay the popup's appearing
-  ghost.classList.remove("shift-popup-enter");
-  // Nor how far its panels are scrolled, which only takes once on the page
-  const scrolled = [...popup.querySelectorAll("*")].flatMap((el, i) =>
-    el.scrollTop > 0 ? [[i, el.scrollTop] as const] : [],
-  );
-  return {
-    ghost,
-    /** Puts the copy on the page with `insert`, scrolled as the popup was */
-    show(insert: (ghost: HTMLElement) => void) {
-      insert(ghost);
-      const copies = ghost.querySelectorAll("*");
-      for (const [i, top] of scrolled) copies[i].scrollTop = top;
-    },
-  };
-}
-
-type PopupCopy = ReturnType<typeof copyOf>;
-
-/** The popup's top and height as laid out, without any animation's effects */
-function layoutBox(popup: HTMLElement) {
-  return {
-    top: parseFloat(getComputedStyle(popup).top),
-    height: popup.offsetHeight,
-  };
-}
-
 /**
  * Growing or shrinking keeps the popup where it is, so the button just
  * clicked stays under the pointer, and only moves it up as far as it needs to
@@ -123,113 +76,6 @@ function keepOnScreen(
   if (fitted !== top) {
     setPosition((current) => ({ ...current, top: fitted }));
   }
-}
-
-/** How long (ms) the popup takes to morph to a new size */
-const MORPH_MS = 220;
-
-/** A clip-path for the popup, cutting `cut` px off its bottom */
-const clipBottom = (cut: number) => `inset(0 0 ${cut}px 0 round 8px)`;
-
-/**
- * Switching view (Edit, the tabs, the scope choice) changes the popup's
- * height, and may move it. Rather than
- * jump, its frame moves and grows or shrinks from where it was (`before`) to
- * where it is now, while the old view (a copy) and the new one cross-fade.
- * Clipped rather than scaled, so nothing is ever squashed:
- * - Growing, the popup's bottom is cut off at first and uncovered, while the
- *   copy fades out over it.
- * - Shrinking, the copy lies underneath and its bottom is cut away down to
- *   the new size, while the popup fades in over it.
- *
- * Returns a function that ends it at once.
- */
-function morph(
-  popup: HTMLElement,
-  before: { top: number; height: number; copy: PopupCopy },
-) {
-  const after = layoutBox(popup);
-  const motion = { duration: MORPH_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" };
-  const fade = { duration: MORPH_MS * 0.6, easing: "ease-out" };
-  const { ghost } = before.copy;
-  let animations: Animation[];
-
-  if (after.height >= before.height) {
-    before.copy.show((ghost) => popup.after(ghost));
-    animations = [
-      popup.animate(
-        [
-          {
-            translate: `0 ${before.top - after.top}px`,
-            clipPath: clipBottom(after.height - before.height),
-          },
-          { translate: "0 0", clipPath: clipBottom(0) },
-        ],
-        motion,
-      ),
-      ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
-        ...fade,
-        fill: "forwards",
-      }),
-    ];
-  } else {
-    before.copy.show((ghost) => popup.before(ghost));
-    animations = [
-      popup.animate(
-        [{ translate: `0 ${before.top - after.top}px` }, { translate: "0 0" }],
-        motion,
-      ),
-      popup.animate([{ opacity: 0 }, { opacity: 1 }], fade),
-      ghost.animate(
-        [
-          { translate: "0 0", clipPath: clipBottom(0) },
-          {
-            translate: `0 ${after.top - before.top}px`,
-            clipPath: clipBottom(before.height - after.height),
-          },
-        ],
-        { ...motion, fill: "forwards" },
-      ),
-    ];
-  }
-
-  function end() {
-    clearTimeout(timeout);
-    for (const animation of animations) animation.cancel();
-    ghost.remove();
-  }
-  // (Rejected when cut short, which is ended already)
-  Promise.all(animations.map(({ finished }) => finished)).then(end, () => {});
-  // In case the animations never end (e.g. the tab is hidden)
-  const timeout = setTimeout(end, 1000);
-  return end;
-}
-
-/**
- * React removes a closed popup at once, so to animate it out, a copy of it is
- * left in its place, playing the appearing animation backwards
- * (.shift-popup-exit in calendar-palette.css), then removed.
- *
- * It's taken while the popup is still on the page, but only shown once React
- * has actually removed the popup: in development, Strict Mode runs the
- * unmount cleanup once on a popup that stays.
- */
-function animateOut(popup: HTMLElement) {
-  if (reducedMotion()) return;
-
-  const copy = copyOf(popup);
-  const { ghost } = copy;
-  ghost.classList.add("shift-popup-exit");
-
-  queueMicrotask(() => {
-    if (popup.isConnected) return;
-    copy.show((ghost) => document.body.append(ghost));
-    ghost.addEventListener("animationend", (event) => {
-      if (event.target === ghost) ghost.remove();
-    });
-    // In case the animation never ends (e.g. the tab is hidden)
-    setTimeout(() => ghost.remove(), 1000);
-  });
 }
 
 const TABS = [
@@ -305,31 +151,11 @@ export default function ShiftPopup({
   const [editRequested, setEditRequested] = useState(draft.isNew);
   const editing = editRequested || draft.revert !== null;
 
-  // Ends the popup's morph to a new size, if it's still going
-  const endMorph = useRef<(() => void) | null>(null);
-
-  /**
-   * Makes a change (`change` sets the state for it) that may resize the
-   * popup, and morphs the popup from how it looks now to how the change
-   * leaves it.
-   */
-  function resizing(change: () => void) {
-    const popup = popupRef.current;
-    if (popup && !reducedMotion()) {
-      endMorph.current?.();
-      const before = { ...layoutBox(popup), copy: copyOf(popup) };
-      // By the next frame React has rendered the change, and the popup is
-      // re-placed if it switched view, but nothing is painted yet.
-      const frame = requestAnimationFrame(() => {
-        // The ResizeObserver would move it up to stay on screen too, but
-        // only after this frame is painted.
-        flushSync(() => keepOnScreen(popup, setPosition));
-        endMorph.current = morph(popup, before);
-      });
-      endMorph.current = () => cancelAnimationFrame(frame);
-    }
-    change();
-  }
+  // Animates closing, and switching view by wrapping the state change in
+  // `resizing` (popup-motion.ts)
+  const resizing = usePopupMotion(popupRef, (popup) =>
+    keepOnScreen(popup, setPosition),
+  );
 
   // The shift on the calendar only gets its moving outline while editing.
   // Before paint, so a shift opened on its summary never flashes it.
@@ -351,7 +177,7 @@ export default function ShiftPopup({
   const assigning =
     tab === "volunteers" && assignments.selectedPlaced.length > 0;
 
-  // Adds or removes rows, which animate themselves (volunteer-assignments.tsx)
+  // Adds or removes rows, which animate themselves (empty-row.tsx)
   function changeVolunteersNeeded(volunteersNeeded: number) {
     assignments.fitTo(volunteersNeeded);
     onChange({ volunteersNeeded });
@@ -415,12 +241,9 @@ export default function ShiftPopup({
       setPosition({
         left: clampToViewport(left, window.innerWidth - width),
         top,
-        // The popup grows out of the shift as it appears: from its edge
-        // facing the shift, level with the shift's middle, and slides away
-        // from it (.shift-popup-enter in calendar-palette.css).
-        transformOrigin: `${flipped ? "right" : "left"} ${anchorMiddle - top}px`,
-        "--popup-enter-x": `${flipped ? 8 : -8}px`,
-      } as CSSProperties);
+        // Its edge facing the shift, level with the shift's middle
+        ...appearFrom(flipped ? "right" : "left", anchorMiddle - top),
+      });
     }
 
     place(popup);
@@ -434,17 +257,6 @@ export default function ShiftPopup({
     observer.observe(popup);
     return () => observer.disconnect();
   }, [id, start, end, tab, confirming, editing]);
-
-  // Closing (by any means, including switching to another shift, which
-  // remounts the popup) animates it out. A layout effect, so its cleanup runs
-  // while the popup is still on the page to be copied.
-  useLayoutEffect(() => {
-    const popup = popupRef.current;
-    return () => {
-      endMorph.current?.();
-      if (popup) animateOut(popup);
-    };
-  }, []);
 
   // FullCalendar's drag cleanup blurs the page right after the drop, so wait a
   // frame before taking focus, otherwise the title field loses it again.
