@@ -1,13 +1,16 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 import {
   BsCheckCircleFill,
@@ -107,6 +110,116 @@ function VolunteerRow({
   );
 }
 
+/** How long (ms) an empty row's space takes to open or close */
+const ROW_SPACE_MS = 180;
+/** How long (ms) an empty row takes to fade in or out */
+const ROW_FADE_MS = 180;
+const ROW_EASING = "cubic-bezier(0.2, 0, 0, 1)";
+/**
+ * How small an empty row is as it starts to fade in or finishes fading out:
+ * it pops out of its middle, and shrinks back into it. No bigger than its
+ * full size on the way, or it would reach past the panel's edges and bring
+ * up a scrollbar.
+ */
+const ROW_POP_SCALE = 0.75;
+
+/**
+ * One of the shift's empty rows. Raising the preferred number of volunteers
+ * (`entering`) first opens up the row's space, pushing what's below down, and
+ * then fades and grows the row in. Lowering it (`leaving`) plays that
+ * backwards: the row fades and shrinks out, then its space closes, and then `onLeft` is called to take
+ * it away. Nothing else in the list moves but what's below the row.
+ */
+function EmptyRow({
+  entering,
+  leaving,
+  onLeft,
+  children,
+}: {
+  entering: boolean;
+  leaving: boolean;
+  onLeft: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLLIElement>(null);
+  // Only a row added after the list is shown comes in
+  const enterOnMount = useRef(entering);
+
+  /** The row's space: its height, then the gap before it in the list */
+  function space(row: HTMLLIElement) {
+    const gap = parseFloat(getComputedStyle(row.parentElement!).rowGap) || 0;
+    // Clipped while animating: the row's button keeps its full height, and
+    // sticking out below the shorter row it would reach past the bottom of
+    // the scrolling volunteers panel, showing a scrollbar for a moment (which
+    // narrows everything in the panel).
+    return {
+      open: {
+        height: `${row.offsetHeight}px`,
+        marginTop: "0px",
+        overflow: "clip",
+      },
+      closed: { height: "0px", marginTop: `${-gap}px`, overflow: "clip" },
+    };
+  }
+
+  const duration = () =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 0
+      : ROW_SPACE_MS + ROW_FADE_MS;
+
+  useLayoutEffect(() => {
+    const row = ref.current;
+    if (!row || !enterOnMount.current) return;
+    const { open, closed } = space(row);
+    const opened = ROW_SPACE_MS / (ROW_SPACE_MS + ROW_FADE_MS);
+    const animation = row.animate(
+      [
+        { ...closed, opacity: 0, scale: ROW_POP_SCALE, easing: ROW_EASING },
+        {
+          ...open,
+          opacity: 0,
+          scale: ROW_POP_SCALE,
+          offset: opened,
+          easing: "ease-out",
+        },
+        { ...open, opacity: 1, scale: 1 },
+      ],
+      duration(),
+    );
+    return () => animation.cancel();
+  }, []);
+
+  useLayoutEffect(() => {
+    const row = ref.current;
+    if (!row || !leaving) return;
+    const { open, closed } = space(row);
+    const faded = ROW_FADE_MS / (ROW_SPACE_MS + ROW_FADE_MS);
+    const animation = row.animate(
+      [
+        { ...open, opacity: 1, scale: 1, easing: "ease-in" },
+        {
+          ...open,
+          opacity: 0,
+          scale: ROW_POP_SCALE,
+          offset: faded,
+          easing: ROW_EASING,
+        },
+        { ...closed, opacity: 0, scale: ROW_POP_SCALE },
+      ],
+      { duration: duration(), fill: "forwards" },
+    );
+    // (Rejected when cancelled: the row came back before it was gone.)
+    animation.finished.then(onLeft, () => {});
+    return () => animation.cancel();
+  }, [leaving, onLeft]);
+
+  return (
+    <li ref={ref} inert={leaving}>
+      {children}
+    </li>
+  );
+}
+
 /**
  * The Volunteers tab's "Assign volunteers" section: a search to place
  * volunteers in the shift's rows, one row per preferred volunteer, then the
@@ -152,6 +265,37 @@ export default function VolunteerAssignments({
   const emptyRows = Math.max(
     0,
     draft.volunteersNeeded - active.length - placed.length,
+  );
+
+  // The empty rows as last shown, to animate the ones the preferred number
+  // adds (`entering`, the last ones) and takes away (`leaving`, still shown
+  // after the others until they're gone). Placing a volunteer in a row, or
+  // taking one out, swaps rows without animating.
+  const [rows, setRows] = useState({
+    needed: draft.volunteersNeeded,
+    empty: emptyRows,
+    entering: 0,
+    leaving: 0,
+  });
+  if (rows.needed !== draft.volunteersNeeded || rows.empty !== emptyRows) {
+    const added =
+      rows.needed !== draft.volunteersNeeded ? emptyRows - rows.empty : 0;
+    // Rows on their way out come back before any new ones are added
+    const back = Math.min(rows.leaving, Math.max(0, added));
+    setRows({
+      needed: draft.volunteersNeeded,
+      empty: emptyRows,
+      entering: Math.max(0, added - back),
+      leaving: rows.leaving - back + Math.max(0, -added),
+    });
+  }
+  const rowLeft = useCallback(
+    () =>
+      setRows((current) => ({
+        ...current,
+        leaving: Math.max(0, current.leaving - 1),
+      })),
+    [],
   );
 
   // Only rebuilt when the shift's position, languages or times change
@@ -413,8 +557,13 @@ export default function VolunteerAssignments({
               onToggle={() => state.toggle(volunteerId)}
             />
           ))}
-          {Array.from({ length: emptyRows }, (_, index) => (
-            <li key={`empty-${index}`}>
+          {Array.from({ length: emptyRows + rows.leaving }, (_, index) => (
+            <EmptyRow
+              key={`empty-${index}`}
+              entering={index >= emptyRows - rows.entering && index < emptyRows}
+              leaving={index >= emptyRows}
+              onLeft={rowLeft}
+            >
               <button
                 type="button"
                 aria-label="Add a volunteer"
@@ -427,7 +576,7 @@ export default function VolunteerAssignments({
               >
                 <BsPlus aria-hidden className="size-4" />
               </button>
-            </li>
+            </EmptyRow>
           ))}
           {inactive.map((assignment) => (
             <VolunteerRow

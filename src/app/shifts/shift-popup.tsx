@@ -6,7 +6,10 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
+import { flushSync } from "react-dom";
 import Image from "next/image";
 import {
   BsArrowRepeat,
@@ -81,8 +84,22 @@ function copyOf(popup: HTMLElement) {
   ghost.setAttribute("aria-hidden", "true");
   // Not to replay the popup's appearing
   ghost.classList.remove("shift-popup-enter");
-  return ghost;
+  // Nor how far its panels are scrolled, which only takes once on the page
+  const scrolled = [...popup.querySelectorAll("*")].flatMap((el, i) =>
+    el.scrollTop > 0 ? [[i, el.scrollTop] as const] : [],
+  );
+  return {
+    ghost,
+    /** Puts the copy on the page with `insert`, scrolled as the popup was */
+    show(insert: (ghost: HTMLElement) => void) {
+      insert(ghost);
+      const copies = ghost.querySelectorAll("*");
+      for (const [i, top] of scrolled) copies[i].scrollTop = top;
+    },
+  };
 }
+
+type PopupCopy = ReturnType<typeof copyOf>;
 
 /** The popup's top and height as laid out, without any animation's effects */
 function layoutBox(popup: HTMLElement) {
@@ -92,42 +109,100 @@ function layoutBox(popup: HTMLElement) {
   };
 }
 
-/** How long (ms) the summary takes to grow into the form */
-const EDIT_MORPH_MS = 220;
+/**
+ * Growing or shrinking keeps the popup where it is, so the button just
+ * clicked stays under the pointer, and only moves it up as far as it needs to
+ * stay on screen.
+ */
+function keepOnScreen(
+  popup: HTMLElement,
+  setPosition: Dispatch<SetStateAction<CSSProperties>>,
+) {
+  const { top, height } = layoutBox(popup);
+  const fitted = clampToViewport(top, window.innerHeight - height);
+  if (fitted !== top) {
+    setPosition((current) => ({ ...current, top: fitted }));
+  }
+}
+
+/** How long (ms) the popup takes to morph to a new size */
+const MORPH_MS = 220;
+
+/** A clip-path for the popup, cutting `cut` px off its bottom */
+const clipBottom = (cut: number) => `inset(0 0 ${cut}px 0 round 8px)`;
 
 /**
- * Clicking Edit swaps the summary for the form, a taller view the popup is
- * re-centred for. Rather than jump, the popup's frame grows from where the
- * summary was to its new place and size (moved up by `translate`, its bottom
- * cut off by `clip-path`, both easing to nothing), while a copy of the summary
- * fades out over it. Clipped rather than scaled, so the form is never
- * squashed.
+ * Switching view (Edit, the tabs, the scope choice) changes the popup's
+ * height, and may move it. Rather than
+ * jump, its frame moves and grows or shrinks from where it was (`before`) to
+ * where it is now, while the old view (a copy) and the new one cross-fade.
+ * Clipped rather than scaled, so nothing is ever squashed:
+ * - Growing, the popup's bottom is cut off at first and uncovered, while the
+ *   copy fades out over it.
+ * - Shrinking, the copy lies underneath and its bottom is cut away down to
+ *   the new size, while the popup fades in over it.
+ *
+ * Returns a function that ends it at once.
  */
-function morphIntoForm(
+function morph(
   popup: HTMLElement,
-  summary: { top: number; height: number; ghost: HTMLElement },
+  before: { top: number; height: number; copy: PopupCopy },
 ) {
-  const form = layoutBox(popup);
-  popup.animate(
-    [
-      {
-        translate: `0 ${summary.top - form.top}px`,
-        clipPath: `inset(0 0 ${Math.max(0, form.height - summary.height)}px 0 round 8px)`,
-      },
-      { translate: "0 0", clipPath: "inset(0 0 0 0 round 8px)" },
-    ],
-    { duration: EDIT_MORPH_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
-  );
+  const after = layoutBox(popup);
+  const motion = { duration: MORPH_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+  const fade = { duration: MORPH_MS * 0.6, easing: "ease-out" };
+  const { ghost } = before.copy;
+  let animations: Animation[];
 
-  const { ghost } = summary;
-  document.body.append(ghost);
-  ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
-    duration: EDIT_MORPH_MS * 0.6,
-    easing: "ease-out",
-    fill: "forwards",
-  }).onfinish = () => ghost.remove();
-  // In case the animation never ends (e.g. the tab is hidden)
-  setTimeout(() => ghost.remove(), 1000);
+  if (after.height >= before.height) {
+    before.copy.show((ghost) => popup.after(ghost));
+    animations = [
+      popup.animate(
+        [
+          {
+            translate: `0 ${before.top - after.top}px`,
+            clipPath: clipBottom(after.height - before.height),
+          },
+          { translate: "0 0", clipPath: clipBottom(0) },
+        ],
+        motion,
+      ),
+      ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
+        ...fade,
+        fill: "forwards",
+      }),
+    ];
+  } else {
+    before.copy.show((ghost) => popup.before(ghost));
+    animations = [
+      popup.animate(
+        [{ translate: `0 ${before.top - after.top}px` }, { translate: "0 0" }],
+        motion,
+      ),
+      popup.animate([{ opacity: 0 }, { opacity: 1 }], fade),
+      ghost.animate(
+        [
+          { translate: "0 0", clipPath: clipBottom(0) },
+          {
+            translate: `0 ${after.top - before.top}px`,
+            clipPath: clipBottom(before.height - after.height),
+          },
+        ],
+        { ...motion, fill: "forwards" },
+      ),
+    ];
+  }
+
+  function end() {
+    clearTimeout(timeout);
+    for (const animation of animations) animation.cancel();
+    ghost.remove();
+  }
+  // (Rejected when cut short, which is ended already)
+  Promise.all(animations.map(({ finished }) => finished)).then(end, () => {});
+  // In case the animations never end (e.g. the tab is hidden)
+  const timeout = setTimeout(end, 1000);
+  return end;
 }
 
 /**
@@ -142,12 +217,13 @@ function morphIntoForm(
 function animateOut(popup: HTMLElement) {
   if (reducedMotion()) return;
 
-  const ghost = copyOf(popup);
+  const copy = copyOf(popup);
+  const { ghost } = copy;
   ghost.classList.add("shift-popup-exit");
 
   queueMicrotask(() => {
     if (popup.isConnected) return;
-    document.body.append(ghost);
+    copy.show((ghost) => document.body.append(ghost));
     ghost.addEventListener("animationend", (event) => {
       if (event.target === ghost) ghost.remove();
     });
@@ -229,19 +305,30 @@ export default function ShiftPopup({
   const [editRequested, setEditRequested] = useState(draft.isNew);
   const editing = editRequested || draft.revert !== null;
 
-  // Where the summary was when Edit was clicked, for the form to grow from
-  const summaryBefore = useRef<{
-    top: number;
-    height: number;
-    ghost: HTMLElement;
-  } | null>(null);
+  // Ends the popup's morph to a new size, if it's still going
+  const endMorph = useRef<(() => void) | null>(null);
 
-  function edit() {
+  /**
+   * Makes a change (`change` sets the state for it) that may resize the
+   * popup, and morphs the popup from how it looks now to how the change
+   * leaves it.
+   */
+  function resizing(change: () => void) {
     const popup = popupRef.current;
     if (popup && !reducedMotion()) {
-      summaryBefore.current = { ...layoutBox(popup), ghost: copyOf(popup) };
+      endMorph.current?.();
+      const before = { ...layoutBox(popup), copy: copyOf(popup) };
+      // By the next frame React has rendered the change, and the popup is
+      // re-placed if it switched view, but nothing is painted yet.
+      const frame = requestAnimationFrame(() => {
+        // The ResizeObserver would move it up to stay on screen too, but
+        // only after this frame is painted.
+        flushSync(() => keepOnScreen(popup, setPosition));
+        endMorph.current = morph(popup, before);
+      });
+      endMorph.current = () => cancelAnimationFrame(frame);
     }
-    setEditRequested(true);
+    change();
   }
 
   // The shift on the calendar only gets its moving outline while editing.
@@ -264,6 +351,7 @@ export default function ShiftPopup({
   const assigning =
     tab === "volunteers" && assignments.selectedPlaced.length > 0;
 
+  // Adds or removes rows, which animate themselves (volunteer-assignments.tsx)
   function changeVolunteersNeeded(volunteersNeeded: number) {
     assignments.fitTo(volunteersNeeded);
     onChange({ volunteersNeeded });
@@ -281,12 +369,12 @@ export default function ShiftPopup({
   }
 
   function save() {
-    if (inSeries) setConfirming("save");
+    if (inSeries) resizing(() => setConfirming("save"));
     else onSave("this");
   }
 
   function remove() {
-    if (inSeries) setConfirming("delete");
+    if (inSeries) resizing(() => setConfirming("delete"));
     else onDelete("this");
   }
 
@@ -337,34 +425,15 @@ export default function ShiftPopup({
 
     place(popup);
 
-    // Growing or shrinking otherwise (rows of volunteers added) keeps the
-    // popup where it is, so the button just clicked stays under the pointer,
-    // and only moves it up as far as it needs to stay on screen.
-    function keepOnScreen(popup: HTMLDivElement) {
-      // Layout values, unaffected by the appearing animation's scale
-      const top = parseFloat(getComputedStyle(popup).top);
-      const fitted = clampToViewport(
-        top,
-        window.innerHeight - popup.offsetHeight,
-      );
-      if (fitted !== top) {
-        setPosition((current) => ({ ...current, top: fitted }));
-      }
-    }
-    const observer = new ResizeObserver(() => keepOnScreen(popup));
+    // Growing or shrinking otherwise (rows of volunteers added). Applied
+    // before the frame is painted, so a popup growing row by row past the
+    // bottom of the screen rises smoothly with it rather than a frame late.
+    const observer = new ResizeObserver(() =>
+      flushSync(() => keepOnScreen(popup, setPosition)),
+    );
     observer.observe(popup);
     return () => observer.disconnect();
   }, [id, start, end, tab, confirming, editing]);
-
-  // Once the form is placed (which sets `position`, a render after the one
-  // that swaps in the form), it grows from where the summary was.
-  useLayoutEffect(() => {
-    const popup = popupRef.current;
-    const summary = summaryBefore.current;
-    if (!popup || !summary) return;
-    summaryBefore.current = null;
-    morphIntoForm(popup, summary);
-  }, [position]);
 
   // Closing (by any means, including switching to another shift, which
   // remounts the popup) animates it out. A layout effect, so its cleanup runs
@@ -372,6 +441,7 @@ export default function ShiftPopup({
   useLayoutEffect(() => {
     const popup = popupRef.current;
     return () => {
+      endMorph.current?.();
       if (popup) animateOut(popup);
     };
   }, []);
@@ -442,7 +512,7 @@ export default function ShiftPopup({
               : { allowed: ALL_SCOPES, note: null })}
             pending={pending !== null}
             onConfirm={confirming === "save" ? onSave : onDelete}
-            onCancel={() => setConfirming(null)}
+            onCancel={() => resizing(() => setConfirming(null))}
           />
         </div>
       ) : !editing ? (
@@ -452,7 +522,7 @@ export default function ShiftPopup({
             assignments={assignments}
             deleting={pending === "delete"}
             editButtonRef={editButtonRef}
-            onEdit={edit}
+            onEdit={() => resizing(() => setEditRequested(true))}
             onDelete={remove}
             onDuplicate={onDuplicate}
             onClose={onDiscard}
@@ -471,7 +541,9 @@ export default function ShiftPopup({
                   role="tab"
                   aria-selected={isActive}
                   aria-controls={`shift-panel-${option.id}`}
-                  onClick={() => setTab(option.id)}
+                  onClick={() => {
+                    if (!isActive) resizing(() => setTab(option.id));
+                  }}
                   className={`-mb-px cursor-pointer rounded-t-lg border border-sandstone-400 px-2.5 py-1.5 text-body2 font-bold transition-colors not-first:-ml-px ${
                     isActive
                       ? "relative z-10 border-b-white bg-white text-navy-900"
