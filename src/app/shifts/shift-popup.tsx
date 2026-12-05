@@ -6,7 +6,10 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
+import { flushSync } from "react-dom";
 import Image from "next/image";
 import {
   BsArrowRepeat,
@@ -34,6 +37,7 @@ import {
   shiftEventClass,
   type ShiftDraft,
 } from "@/lib/shifts";
+import { appearFrom, layoutBox, usePopupMotion } from "./popup-motion";
 import PositionCombobox from "./position-combobox";
 import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
@@ -58,102 +62,20 @@ function clampToViewport(value: number, max: number) {
   );
 }
 
-function reducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 /**
- * A still copy of the popup as it looks now, to animate out of the way while
- * the popup itself changes or goes. It's inert and hidden from assistive tech,
- * and drops its ids so they stay unique; it isn't on the page until appended.
+ * Growing or shrinking keeps the popup where it is, so the button just
+ * clicked stays under the pointer, and only moves it up as far as it needs to
+ * stay on screen.
  */
-function copyOf(popup: HTMLElement) {
-  const ghost = popup.cloneNode(true) as HTMLElement;
-  // A copy carries attributes, not what was typed or ticked since
-  const fields = popup.querySelectorAll("input, textarea");
-  ghost.querySelectorAll("input, textarea").forEach((field, i) => {
-    const original = fields[i] as HTMLInputElement;
-    (field as HTMLInputElement).value = original.value;
-    (field as HTMLInputElement).checked = original.checked;
-  });
-  ghost.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-  ghost.inert = true;
-  ghost.setAttribute("aria-hidden", "true");
-  // Not to replay the popup's appearing
-  ghost.classList.remove("shift-popup-enter");
-  return ghost;
-}
-
-/** The popup's top and height as laid out, without any animation's effects */
-function layoutBox(popup: HTMLElement) {
-  return {
-    top: parseFloat(getComputedStyle(popup).top),
-    height: popup.offsetHeight,
-  };
-}
-
-/** How long (ms) the summary takes to grow into the form */
-const EDIT_MORPH_MS = 220;
-
-/**
- * Clicking Edit swaps the summary for the form, a taller view the popup is
- * re-centred for. Rather than jump, the popup's frame grows from where the
- * summary was to its new place and size (moved up by `translate`, its bottom
- * cut off by `clip-path`, both easing to nothing), while a copy of the summary
- * fades out over it. Clipped rather than scaled, so the form is never
- * squashed.
- */
-function morphIntoForm(
+function keepOnScreen(
   popup: HTMLElement,
-  summary: { top: number; height: number; ghost: HTMLElement },
+  setPosition: Dispatch<SetStateAction<CSSProperties>>,
 ) {
-  const form = layoutBox(popup);
-  popup.animate(
-    [
-      {
-        translate: `0 ${summary.top - form.top}px`,
-        clipPath: `inset(0 0 ${Math.max(0, form.height - summary.height)}px 0 round 8px)`,
-      },
-      { translate: "0 0", clipPath: "inset(0 0 0 0 round 8px)" },
-    ],
-    { duration: EDIT_MORPH_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
-  );
-
-  const { ghost } = summary;
-  document.body.append(ghost);
-  ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
-    duration: EDIT_MORPH_MS * 0.6,
-    easing: "ease-out",
-    fill: "forwards",
-  }).onfinish = () => ghost.remove();
-  // In case the animation never ends (e.g. the tab is hidden)
-  setTimeout(() => ghost.remove(), 1000);
-}
-
-/**
- * React removes a closed popup at once, so to animate it out, a copy of it is
- * left in its place, playing the appearing animation backwards
- * (.shift-popup-exit in calendar-palette.css), then removed.
- *
- * It's taken while the popup is still on the page, but only shown once React
- * has actually removed the popup: in development, Strict Mode runs the
- * unmount cleanup once on a popup that stays.
- */
-function animateOut(popup: HTMLElement) {
-  if (reducedMotion()) return;
-
-  const ghost = copyOf(popup);
-  ghost.classList.add("shift-popup-exit");
-
-  queueMicrotask(() => {
-    if (popup.isConnected) return;
-    document.body.append(ghost);
-    ghost.addEventListener("animationend", (event) => {
-      if (event.target === ghost) ghost.remove();
-    });
-    // In case the animation never ends (e.g. the tab is hidden)
-    setTimeout(() => ghost.remove(), 1000);
-  });
+  const { top, height } = layoutBox(popup);
+  const fitted = clampToViewport(top, window.innerHeight - height);
+  if (fitted !== top) {
+    setPosition((current) => ({ ...current, top: fitted }));
+  }
 }
 
 const TABS = [
@@ -229,20 +151,10 @@ export default function ShiftPopup({
   const [editRequested, setEditRequested] = useState(draft.isNew);
   const editing = editRequested || draft.revert !== null;
 
-  // Where the summary was when Edit was clicked, for the form to grow from
-  const summaryBefore = useRef<{
-    top: number;
-    height: number;
-    ghost: HTMLElement;
-  } | null>(null);
-
-  function edit() {
-    const popup = popupRef.current;
-    if (popup && !reducedMotion()) {
-      summaryBefore.current = { ...layoutBox(popup), ghost: copyOf(popup) };
-    }
-    setEditRequested(true);
-  }
+  // Wrap view changes in `resizing` to animate them
+  const resizing = usePopupMotion(popupRef, (popup) =>
+    keepOnScreen(popup, setPosition),
+  );
 
   // The shift on the calendar only gets its moving outline while editing.
   // Before paint, so a shift opened on its summary never flashes it.
@@ -264,6 +176,7 @@ export default function ShiftPopup({
   const assigning =
     tab === "volunteers" && assignments.selectedPlaced.length > 0;
 
+  // The rows animate themselves (empty-row.tsx)
   function changeVolunteersNeeded(volunteersNeeded: number) {
     assignments.fitTo(volunteersNeeded);
     onChange({ volunteersNeeded });
@@ -281,12 +194,12 @@ export default function ShiftPopup({
   }
 
   function save() {
-    if (inSeries) setConfirming("save");
+    if (inSeries) resizing(() => setConfirming("save"));
     else onSave("this");
   }
 
   function remove() {
-    if (inSeries) setConfirming("delete");
+    if (inSeries) resizing(() => setConfirming("delete"));
     else onDelete("this");
   }
 
@@ -308,8 +221,7 @@ export default function ShiftPopup({
           ?.getBoundingClientRect() ??
         new DOMRect(window.innerWidth / 2, window.innerHeight / 2);
 
-      // Its layout size: the bounding rect would be shrunk by the scale it
-      // grows from as it appears.
+      // Layout size, unaffected by the appearing animation
       const width = popup.offsetWidth;
       const height = popup.offsetHeight;
 
@@ -327,63 +239,30 @@ export default function ShiftPopup({
       setPosition({
         left: clampToViewport(left, window.innerWidth - width),
         top,
-        // The popup grows out of the shift as it appears: from its edge
-        // facing the shift, level with the shift's middle, and slides away
-        // from it (.shift-popup-enter in calendar-palette.css).
-        transformOrigin: `${flipped ? "right" : "left"} ${anchorMiddle - top}px`,
-        "--popup-enter-x": `${flipped ? 8 : -8}px`,
-      } as CSSProperties);
+        ...appearFrom(flipped ? "right" : "left", anchorMiddle - top),
+      });
     }
 
     place(popup);
 
-    // Growing or shrinking otherwise (rows of volunteers added) keeps the
-    // popup where it is, so the button just clicked stays under the pointer,
-    // and only moves it up as far as it needs to stay on screen.
-    function keepOnScreen(popup: HTMLDivElement) {
-      // Layout values, unaffected by the appearing animation's scale
-      const top = parseFloat(getComputedStyle(popup).top);
-      const fitted = clampToViewport(
-        top,
-        window.innerHeight - popup.offsetHeight,
-      );
-      if (fitted !== top) {
-        setPosition((current) => ({ ...current, top: fitted }));
-      }
-    }
-    const observer = new ResizeObserver(() => keepOnScreen(popup));
+    // Other resizes (rows added); before paint, so it never lags a frame
+    const observer = new ResizeObserver(() =>
+      flushSync(() => keepOnScreen(popup, setPosition)),
+    );
     observer.observe(popup);
     return () => observer.disconnect();
   }, [id, start, end, tab, confirming, editing]);
-
-  // Once the form is placed (which sets `position`, a render after the one
-  // that swaps in the form), it grows from where the summary was.
-  useLayoutEffect(() => {
-    const popup = popupRef.current;
-    const summary = summaryBefore.current;
-    if (!popup || !summary) return;
-    summaryBefore.current = null;
-    morphIntoForm(popup, summary);
-  }, [position]);
-
-  // Closing (by any means, including switching to another shift, which
-  // remounts the popup) animates it out. A layout effect, so its cleanup runs
-  // while the popup is still on the page to be copied.
-  useLayoutEffect(() => {
-    const popup = popupRef.current;
-    return () => {
-      if (popup) animateOut(popup);
-    };
-  }, []);
 
   // FullCalendar's drag cleanup blurs the page right after the drop, so wait a
   // frame before taking focus, otherwise the title field loses it again.
   // schedule.tsx remounts the popup for each shift, so this only reruns when
   // switching from the summary to the form.
   useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      (editing ? titleRef : editButtonRef).current?.focus(),
-    );
+    const frame = requestAnimationFrame(() => {
+      if (editing) titleRef.current?.focus();
+      // No focus ring, which the browser would show only sometimes
+      else editButtonRef.current?.focus({ focusVisible: false });
+    });
     return () => cancelAnimationFrame(frame);
   }, [editing]);
 
@@ -442,7 +321,7 @@ export default function ShiftPopup({
               : { allowed: ALL_SCOPES, note: null })}
             pending={pending !== null}
             onConfirm={confirming === "save" ? onSave : onDelete}
-            onCancel={() => setConfirming(null)}
+            onCancel={() => resizing(() => setConfirming(null))}
           />
         </div>
       ) : !editing ? (
@@ -452,7 +331,7 @@ export default function ShiftPopup({
             assignments={assignments}
             deleting={pending === "delete"}
             editButtonRef={editButtonRef}
-            onEdit={edit}
+            onEdit={() => resizing(() => setEditRequested(true))}
             onDelete={remove}
             onDuplicate={onDuplicate}
             onClose={onDiscard}
@@ -471,7 +350,9 @@ export default function ShiftPopup({
                   role="tab"
                   aria-selected={isActive}
                   aria-controls={`shift-panel-${option.id}`}
-                  onClick={() => setTab(option.id)}
+                  onClick={() => {
+                    if (!isActive) resizing(() => setTab(option.id));
+                  }}
                   className={`-mb-px cursor-pointer rounded-t-lg border border-sandstone-400 px-2.5 py-1.5 text-body2 font-bold transition-colors not-first:-ml-px ${
                     isActive
                       ? "relative z-10 border-b-white bg-white text-navy-900"

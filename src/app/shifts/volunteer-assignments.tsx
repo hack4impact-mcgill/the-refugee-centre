@@ -27,6 +27,7 @@ import {
 } from "@/lib/assignments";
 import { searchByName } from "@/lib/search";
 import type { ShiftDraft } from "@/lib/shifts";
+import EmptyRow, { useEmptyRows } from "./empty-row";
 import StatusMenu from "./status-menu";
 import { useAnchoredPosition } from "./use-anchored-position";
 import type { ShiftAssignments } from "./use-shift-assignments";
@@ -153,6 +154,9 @@ export default function VolunteerAssignments({
     0,
     draft.volunteersNeeded - active.length - placed.length,
   );
+
+  // Includes rows still animating out
+  const emptyRowList = useEmptyRows(emptyRows, draft.volunteersNeeded);
 
   // Only rebuilt when the shift's position, languages or times change
   const { position, requiredLanguages, start, end, allDay } = draft;
@@ -413,8 +417,8 @@ export default function VolunteerAssignments({
               onToggle={() => state.toggle(volunteerId)}
             />
           ))}
-          {Array.from({ length: emptyRows }, (_, index) => (
-            <li key={`empty-${index}`}>
+          {emptyRowList.map(({ key, ...motion }) => (
+            <EmptyRow key={key} {...motion}>
               <button
                 type="button"
                 aria-label="Add a volunteer"
@@ -427,7 +431,7 @@ export default function VolunteerAssignments({
               >
                 <BsPlus aria-hidden className="size-4" />
               </button>
-            </li>
+            </EmptyRow>
           ))}
           {inactive.map((assignment) => (
             <VolunteerRow
