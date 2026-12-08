@@ -47,6 +47,15 @@ const STATUS_LABELS: Record<Exclude<OfferStatus, "ACCEPTED">, string> = {
   CANCELLED_BY_VOLUNTEER: "Cancelled",
 };
 
+/**
+ * Whether the volunteer accepted the shift but their attendance hasn't been
+ * marked ("Not Marked"). Offers that weren't accepted are also stored as
+ * UNMARKED, but have no attendance to mark.
+ */
+export function needsAttendance(status: OfferStatus, attendance: Attendance) {
+  return status === "ACCEPTED" && attendance === "UNMARKED";
+}
+
 /** The anchors of a volunteer's shift history page's three groups. */
 export type ShiftHistoryGroupId = "upcoming" | "past-accepted" | "not-accepted";
 
