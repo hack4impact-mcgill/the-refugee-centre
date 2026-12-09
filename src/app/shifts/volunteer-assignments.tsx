@@ -28,6 +28,7 @@ import {
 import { searchByName } from "@/lib/search";
 import type { ShiftDraft } from "@/lib/shifts";
 import EmptyRow, { useEmptyRows } from "./empty-row";
+import { reducedMotion } from "./popup-motion";
 import StatusMenu from "./status-menu";
 import { useAnchoredPosition } from "./use-anchored-position";
 import type { ShiftAssignments } from "./use-shift-assignments";
@@ -43,6 +44,7 @@ function VolunteerRow({
   onToggle,
   onStatusChange,
   statusDisabled = false,
+  highlighted = false,
 }: {
   name: string;
   languages: string[];
@@ -54,9 +56,47 @@ function VolunteerRow({
   onStatusChange?: (status: ShownStatus) => void;
   /** E.g. while a status change is being saved */
   statusDisabled?: boolean;
+  /**
+   * Arrived at from the summary: scrolled into view, focused, and flashed so
+   * it's easy to spot. Only on mount.
+   */
+  highlighted?: boolean;
 }) {
+  const rowRef = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!highlighted || !row) return;
+    // Scrolls just the Volunteers panel: scrollIntoView (or focusing without
+    // preventScroll) would also scroll the page and calendar behind the popup.
+    const panel = row.closest<HTMLElement>('[role="tabpanel"]');
+    if (panel) {
+      const rowBox = row.getBoundingClientRect();
+      const panelBox = panel.getBoundingClientRect();
+      const padding = parseFloat(getComputedStyle(panel).paddingBottom) || 0;
+      const below = rowBox.bottom + padding - panelBox.bottom;
+      if (below > 0) panel.scrollTop += below;
+    }
+    // Its first control: the status menu, or else the select button. No
+    // focus ring, as when the summary focuses its Edit button.
+    row
+      .querySelector("button")
+      ?.focus({ focusVisible: false, preventScroll: true });
+    if (reducedMotion()) return;
+    const animation = row.animate(
+      [
+        { backgroundColor: "var(--color-sandstone-300)" },
+        { backgroundColor: getComputedStyle(row).backgroundColor },
+      ],
+      { duration: 1200, delay: 150, easing: "ease-in", fill: "backwards" },
+    );
+    return () => animation.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on mount
+  }, []);
+
   return (
     <li
+      ref={rowRef}
       className={`flex min-h-9 items-center justify-between gap-3 rounded-lg px-2 py-0.5 transition-colors ${
         isSelected ? "bg-navy-200" : ""
       }`}
@@ -117,11 +157,14 @@ export default function VolunteerAssignments({
   draft,
   volunteers,
   state,
+  highlightedVolunteerId = null,
 }: {
   draft: ShiftDraft;
   /** Every volunteer, alphabetically */
   volunteers: VolunteerOption[];
   state: ShiftAssignments;
+  /** Brought into view when the tab opens (VolunteerRow's `highlighted`) */
+  highlightedVolunteerId?: string | null;
 }) {
   const id = useId();
   const searchId = `${id}-search`;
@@ -400,6 +443,7 @@ export default function VolunteerAssignments({
               key={assignment.volunteerId}
               {...assignment}
               isSelected={selected.has(assignment.volunteerId)}
+              highlighted={assignment.volunteerId === highlightedVolunteerId}
               onToggle={() => state.toggle(assignment.volunteerId)}
               onStatusChange={(status) =>
                 state.changeStatus(assignment, status)

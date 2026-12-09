@@ -141,6 +141,11 @@ export default function ShiftPopup({
   });
 
   const [tab, setTab] = useState<Tab>("info");
+  // Clicked in the summary: their row is brought into view on the Volunteers
+  // tab. Cleared on switching tab, so coming back doesn't do it again.
+  const [highlightedVolunteerId, setHighlightedVolunteerId] = useState<
+    string | null
+  >(null);
   // For a shift in a series, saving or deleting first asks which shifts of
   // the series it applies to.
   const [confirming, setConfirming] = useState<"save" | "delete" | null>(null);
@@ -332,6 +337,13 @@ export default function ShiftPopup({
             deleting={pending === "delete"}
             editButtonRef={editButtonRef}
             onEdit={() => resizing(() => setEditRequested(true))}
+            onOpenVolunteer={(volunteerId) =>
+              resizing(() => {
+                setTab("volunteers");
+                setHighlightedVolunteerId(volunteerId);
+                setEditRequested(true);
+              })
+            }
             onDelete={remove}
             onDuplicate={onDuplicate}
             onClose={onDiscard}
@@ -351,7 +363,11 @@ export default function ShiftPopup({
                   aria-selected={isActive}
                   aria-controls={`shift-panel-${option.id}`}
                   onClick={() => {
-                    if (!isActive) resizing(() => setTab(option.id));
+                    if (isActive) return;
+                    resizing(() => {
+                      setTab(option.id);
+                      setHighlightedVolunteerId(null);
+                    });
                   }}
                   className={`-mb-px cursor-pointer rounded-t-lg border border-sandstone-400 px-2.5 py-1.5 text-body2 font-bold transition-colors not-first:-ml-px ${
                     isActive
@@ -581,6 +597,7 @@ export default function ShiftPopup({
                   draft={draft}
                   volunteers={volunteers}
                   state={assignments}
+                  highlightedVolunteerId={highlightedVolunteerId}
                 />
               </div>
             )}

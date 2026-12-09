@@ -5,13 +5,10 @@ import {
   BsArrowRepeat,
   BsCardText,
   BsClock,
-  BsFiles,
   BsGeoAlt,
-  BsPencil,
   BsPersonFill,
-  BsTrash,
-  BsX,
 } from "react-icons/bs";
+import { LuCopy, LuPen, LuTrash2, LuX } from "react-icons/lu";
 import { initialsOf, STATUS_STYLES, volunteerCount } from "@/lib/assignments";
 import { TRC_ADDRESS } from "@/lib/schemas/shift";
 import {
@@ -79,6 +76,7 @@ export default function ShiftSummary({
   deleting,
   editButtonRef,
   onEdit,
+  onOpenVolunteer,
   onDelete,
   onDuplicate,
   onClose,
@@ -90,6 +88,8 @@ export default function ShiftSummary({
   /** Focused when the summary opens */
   editButtonRef: Ref<HTMLButtonElement>;
   onEdit: () => void;
+  /** Opens the form on the Volunteers tab, at this volunteer */
+  onOpenVolunteer: (volunteerId: string) => void;
   onDelete: () => void;
   /** Opens an unsaved copy of the shift on the next day */
   onDuplicate: () => void;
@@ -98,116 +98,130 @@ export default function ShiftSummary({
   const repeat = repeatOf(draft.recurrence);
 
   return (
-    <div className="flex flex-col gap-1 p-3">
-      <div className="flex justify-end gap-1">
-        <button
-          ref={editButtonRef}
-          type="button"
-          onClick={onEdit}
-          aria-label="Edit shift"
-          title="Edit shift"
-          className={iconButtonClassName}
-        >
-          <BsPencil aria-hidden className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          disabled={deleting}
-          aria-label={deleting ? "Deleting shift" : "Delete shift"}
-          title="Delete shift"
-          className={iconButtonClassName}
-        >
-          <BsTrash aria-hidden className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onDuplicate}
-          aria-label="Duplicate shift"
-          title="Duplicate to the next day"
-          className={iconButtonClassName}
-        >
-          <BsFiles aria-hidden className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          title="Close"
-          className={iconButtonClassName}
-        >
-          <BsX aria-hidden className="size-6" />
-        </button>
+    <div className="flex min-h-0 flex-col gap-1 p-3">
+      {/* The title shares the buttons' row, its first line centred on them
+          (28px line + 2px either side = the 32px buttons). It wraps under
+          itself if long, beside the buttons. */}
+      <div className="flex shrink-0 items-start gap-2">
+        <h2 className="min-w-0 flex-1 px-1 py-0.5 text-h5 font-normal! wrap-break-word text-navy-900">
+          {titleOf(draft)}
+        </h2>
+        <div className="flex shrink-0 gap-1">
+          <button
+            ref={editButtonRef}
+            type="button"
+            onClick={onEdit}
+            aria-label="Edit shift"
+            title="Edit shift"
+            className={iconButtonClassName}
+          >
+            <LuPen aria-hidden className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            disabled={deleting}
+            aria-label={deleting ? "Deleting shift" : "Delete shift"}
+            title="Delete shift"
+            className={iconButtonClassName}
+          >
+            <LuTrash2 aria-hidden className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onDuplicate}
+            aria-label="Duplicate shift"
+            title="Duplicate to the next day"
+            className={iconButtonClassName}
+          >
+            <LuCopy aria-hidden className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            title="Close"
+            className={iconButtonClassName}
+          >
+            <LuX aria-hidden className="size-4.5" />
+          </button>
+        </div>
       </div>
 
-      <h2 className="px-1 text-h5 font-normal! text-navy-900">
-        {titleOf(draft)}
-      </h2>
-
-      <dl className="flex flex-col gap-3 px-1 pt-2 text-body2 text-navy-900">
-        <Row icon={BsClock} label="When">
-          <span>{formatDateLine(draft)}</span>
-          <span>{formatTimeLine(draft)}</span>
-        </Row>
-
-        {repeat && (
-          <Row icon={BsArrowRepeat} label="Repeats">
-            {describeRepeat(repeat, draft.start)}
+      {/* The title and buttons stay put; the rest scrolls if a long list of
+          volunteers makes it taller than the popup can be */}
+      <div className="flex min-h-0 flex-col gap-1 overflow-y-auto wrap-break-word">
+        <dl className="flex flex-col gap-3 px-1 pt-2 text-body2 text-navy-900">
+          <Row icon={BsClock} label="When">
+            <span>{formatDateLine(draft)}</span>
+            <span>{formatTimeLine(draft)}</span>
           </Row>
-        )}
 
-        <Row icon={BsGeoAlt} label="Location">
-          {locationLines(draft).map((line) => (
-            <span key={line}>{line}</span>
-          ))}
-        </Row>
-
-        <Row icon={BsPersonFill} label="Volunteers">
-          <span>{volunteersLine(draft)}</span>
-          {assignments.loadError ? (
-            <span className="text-red-700">
-              Couldn&apos;t load this shift&apos;s volunteers.
-            </span>
-          ) : assignments.loading ? (
-            <span className="text-sandstone-600">Loading volunteers…</span>
-          ) : assignments.active.length === 0 ? (
-            <span className="text-sandstone-600">No one assigned yet</span>
-          ) : (
-            <ul
-              aria-label="Volunteers on this shift"
-              // One row that runs off the right edge when there are too
-              // many, scrollable sideways (trackpad or Shift + wheel) with
-              // the scrollbar hidden.
-              className="flex gap-1.5 overflow-x-auto overflow-y-hidden pt-1 [scrollbar-width:none]"
-            >
-              {assignments.active.map(({ volunteerId, name, status }) => (
-                <li
-                  key={volunteerId}
-                  title={STATUS_STYLES[status].label}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-0.5 whitespace-nowrap ${STATUS_STYLES[status].pill}`}
-                >
-                  <span
-                    aria-hidden
-                    className={`flex size-5.5 shrink-0 items-center justify-center rounded-full border border-sandstone-100 text-[11px] leading-none text-sandstone-900 ${STATUS_STYLES[status].avatar}`}
-                  >
-                    {initialsOf(name)}
-                  </span>
-                  <span className="text-sandstone-900">{name}</span>
-                  <span className="sr-only">
-                    ({STATUS_STYLES[status].label})
-                  </span>
-                </li>
-              ))}
-            </ul>
+          {repeat && (
+            <Row icon={BsArrowRepeat} label="Repeats">
+              {describeRepeat(repeat, draft.start)}
+            </Row>
           )}
-        </Row>
 
-        {draft.notes.trim() && (
-          <Row icon={BsCardText} label="Notes">
-            <p className="whitespace-pre-line">{draft.notes}</p>
+          <Row icon={BsGeoAlt} label="Location">
+            {locationLines(draft).map((line) => (
+              <span key={line}>{line}</span>
+            ))}
           </Row>
-        )}
-      </dl>
+
+          <Row icon={BsPersonFill} label="Volunteers">
+            <span>{volunteersLine(draft)}</span>
+            {assignments.loadError ? (
+              <span className="text-red-700">
+                Couldn&apos;t load this shift&apos;s volunteers.
+              </span>
+            ) : assignments.loading ? (
+              <span className="text-sandstone-600">Loading volunteers…</span>
+            ) : assignments.active.length === 0 ? (
+              <span className="text-sandstone-600">No one assigned yet</span>
+            ) : (
+              <ul
+                aria-label="Volunteers on this shift"
+                // Wraps onto as many rows as it needs
+                className="flex flex-wrap gap-1.5 pt-1"
+              >
+                {assignments.active.map(({ volunteerId, name, status }) => (
+                  <li key={volunteerId} className="flex max-w-full min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenVolunteer(volunteerId)}
+                      // The whole name, in case it's cut short
+                      title={`${name} (${STATUS_STYLES[status].label})`}
+                      // A name too long for one row is cut short rather than
+                      // overflowing. Keyboard focus shows the hover shade.
+                      className={`flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-0.5 whitespace-nowrap outline-none transition-[filter] hover:brightness-95 focus-visible:brightness-95 ${STATUS_STYLES[status].pill}`}
+                    >
+                      <span
+                        aria-hidden
+                        className={`flex size-5.5 shrink-0 items-center justify-center rounded-full border border-sandstone-100 text-[11px] leading-none text-sandstone-900 ${STATUS_STYLES[status].avatar}`}
+                      >
+                        {initialsOf(name)}
+                      </span>
+                      <span className="truncate text-sandstone-900">
+                        {name}
+                      </span>
+                      <span className="sr-only">
+                        ({STATUS_STYLES[status].label})
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Row>
+
+          {draft.notes.trim() && (
+            <Row icon={BsCardText} label="Notes">
+              <p className="whitespace-pre-line">{draft.notes}</p>
+            </Row>
+          )}
+        </dl>
+      </div>
     </div>
   );
 }
