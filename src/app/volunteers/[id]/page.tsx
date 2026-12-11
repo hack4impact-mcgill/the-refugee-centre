@@ -3,8 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { BsPencilSquare } from "react-icons/bs";
+import CountryFlag from "@/components/country-flag";
 import NoShowLimitBadge from "@/components/no-show-limit-badge";
 import { DayOfWeek } from "@/generated/prisma/enums";
+import { phoneCountry } from "@/lib/phone";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
 import { shiftHistoryHref } from "@/lib/shift-history";
 import { formatDayName, formatPhone, formatTimeRange } from "@/lib/volunteers";
@@ -98,7 +100,14 @@ export default async function VolunteerProfilePage({
         <ProfileField label="Email" value={volunteer.email} />
         <ProfileField
           label="Phone Number"
-          value={formatPhone(volunteer.phone)}
+          value={
+            volunteer.phone && (
+              <span className="flex items-center gap-2">
+                <CountryFlag country={phoneCountry(volunteer.phone)} />
+                {formatPhone(volunteer.phone)}
+              </span>
+            )
+          }
         />
         <ProfileField
           label="Spoken Languages"
