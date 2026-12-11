@@ -1,8 +1,6 @@
 "use client";
 
-import { createElement, useState, type ComponentProps } from "react";
-import { BsGlobe2 } from "react-icons/bs";
-import * as flags from "country-flag-icons/react/3x2";
+import { useState, type ComponentProps } from "react";
 import ReactInput from "input-format/react";
 import {
   AsYouType,
@@ -13,11 +11,10 @@ import {
   type CountryCode,
 } from "libphonenumber-js/max";
 import metadata from "libphonenumber-js/max/metadata";
+import CountryFlag, { countryName } from "@/components/country-flag";
 import { addMissingPlus, DEFAULT_PHONE_COUNTRY } from "@/lib/phone";
 
 const DEFAULT_CALLING_CODE = getCountryCallingCode(DEFAULT_PHONE_COUNTRY);
-
-const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
 
 /**
  * Keeps the digits of each typed or pasted character, and a `+` only at the
@@ -99,17 +96,6 @@ function toDigits(phone: string | null | undefined) {
     : parsed.number;
 }
 
-/** The country's flag, or a globe when there's no country or flag for it. */
-function CountryFlag({ country }: { country: CountryCode | undefined }) {
-  const flag = country && flags[country as keyof typeof flags];
-  if (!flag) return <BsGlobe2 className="size-4 text-sandstone-500" />;
-  return (
-    <span className="block h-3.5 w-5 overflow-hidden rounded-xs ring-1 ring-sandstone-400 [&>svg]:block [&>svg]:size-full">
-      {createElement(flag, { title: countryNames.of(country) ?? country })}
-    </span>
-  );
-}
-
 /**
  * A phone number input that formats the number as it's typed, e.g.
  * `(514) 555-0101`, or `+44 7911 123456` when it starts with a country code,
@@ -171,8 +157,8 @@ export default function PhoneInput({
       <div aria-live="polite">
         {hintCountry && (
           <p id={hintId} className="mt-1.5 text-body2 text-navy-700">
-            Read as a {countryNames.of(hintCountry) ?? hintCountry} number. If
-            it&apos;s from another country, start with + and the country code.
+            Read as a {countryName(hintCountry)} number. If it&apos;s from
+            another country, start with + and the country code.
           </p>
         )}
       </div>

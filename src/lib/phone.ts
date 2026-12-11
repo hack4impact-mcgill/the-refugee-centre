@@ -9,6 +9,14 @@ import {
 /** The country a phone number is read as when it has no country code. */
 export const DEFAULT_PHONE_COUNTRY: CountryCode = "CA";
 
+/**
+ * The country a stored E.164 number belongs to, e.g. US for `+12125550199`,
+ * or undefined for numbers that belong to no single country.
+ */
+export function phoneCountry(phone: string) {
+  return parsePhoneNumberFromString(phone)?.country;
+}
+
 const isValid = (text: string) =>
   parsePhoneNumberFromString(text, DEFAULT_PHONE_COUNTRY)?.isValid() ?? false;
 
