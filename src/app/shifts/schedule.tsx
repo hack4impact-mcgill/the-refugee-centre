@@ -34,8 +34,10 @@ import {
   shiftEventClass,
   summarizeShift,
   titleOf,
+  type ShiftDetails,
   type ShiftDraft,
   type ShiftEvent,
+  type ShiftFocus,
 } from "@/lib/shifts";
 import type {
   RecurrenceInput,
@@ -270,7 +272,13 @@ function confirmationText({
 export default function Schedule({
   positions,
   volunteers,
+  focus,
 }: {
+  /**
+   * A shift to open on arrival, e.g. from the Upcoming page. The calendar
+   * starts at its date and opens its popup once its shifts load.
+   */
+  focus: ShiftFocus | null;
   /**
    * Every position, alphabetically. Adding one from the popup revalidates
    * the page, which passes the new list down.
@@ -312,6 +320,8 @@ export default function Schedule({
   const [offersSent, setOffersSent] = useState(0);
   const loadController = useRef<AbortController | null>(null);
   const loadedRange = useRef<DatesSetInfo | null>(null);
+  // The shift to open once the first dates load, then null
+  const focusedShiftId = useRef(focus?.shiftId ?? null);
 
   async function loadShifts(info: DatesSetInfo) {
     loadedRange.current = info;
@@ -329,8 +339,10 @@ export default function Schedule({
       });
       if (!response.ok) throw new Error(await response.text());
       const records: ShiftRecord[] = await response.json();
-      setShifts(records.map(eventOf));
+      const events = records.map(eventOf);
+      setShifts(events);
       setError(null);
+      openFocusedShift(events);
     } catch (err) {
       if (controller.signal.aborted) return;
       console.error(err);
@@ -411,24 +423,58 @@ export default function Schedule({
     info.view.calendar.unselect();
   }
 
-  function handleShiftClick(info: EventClickInfo) {
-    const { event } = info;
-    // A new shift is already open, and has no saved details to show
-    if (draft?.isNew && draft.id === event.id) return;
-    const start = event.start ?? new Date();
-    const details = detailsFromEvent(event.extendedProps);
-
+  /** Opens a saved shift's popup */
+  function openShift(
+    id: string,
+    { start, end, allDay }: { start: Date; end: Date; allDay: boolean },
+    details: ShiftDetails,
+  ) {
     setDraft({
       ...details,
-      id: event.id,
+      id,
       start,
-      end: event.end ?? start,
-      allDay: event.allDay,
+      end,
+      allDay,
       isNew: false,
       revert: null,
       repeat: repeatOf(details.recurrence),
       savedStart: start,
     });
+  }
+
+  /**
+   * On the first load, opens the shift the page was linked to, if it is still
+   * there, and drops it from the URL so reloading doesn't open it again.
+   */
+  function openFocusedShift(events: ShiftEvent[]) {
+    const id = focusedShiftId.current;
+    if (!id) return;
+    focusedShiftId.current = null;
+    window.history.replaceState(null, "", window.location.pathname);
+
+    const event = events.find((shift) => shift.id === id);
+    if (!event) return;
+    openShift(
+      id,
+      {
+        start: new Date(event.start),
+        end: new Date(event.end),
+        allDay: event.allDay,
+      },
+      event.extendedProps,
+    );
+  }
+
+  function handleShiftClick(info: EventClickInfo) {
+    const { event } = info;
+    // A new shift is already open, and has no saved details to show
+    if (draft?.isNew && draft.id === event.id) return;
+    const start = event.start ?? new Date();
+    openShift(
+      event.id,
+      { start, end: event.end ?? start, allDay: event.allDay },
+      detailsFromEvent(event.extendedProps),
+    );
   }
 
   function handleShiftChange(info: EventDropInfo | EventResizeDoneInfo) {
@@ -750,7 +796,8 @@ export default function Schedule({
               dayGridPlugin,
               interactionPlugin,
             ]}
-            initialView="timeGridWeek"
+            initialView={focus?.view ?? "timeGridWeek"}
+            initialDate={focus?.date}
             headerToolbar={false}
             height="100%"
             dayHeaderInnerClass={todayLabelClass}
