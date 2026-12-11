@@ -1,10 +1,8 @@
-// The full metadata validates numbers exactly; this schema only runs on the
-// server, so its size doesn't reach the browser.
 import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { z } from "zod";
 import { DayOfWeek, Language } from "@/generated/prisma/enums";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
-import { DEFAULT_PHONE_COUNTRY } from "@/lib/volunteers";
+import { addMissingPlus, DEFAULT_PHONE_COUNTRY } from "@/lib/phone";
 
 const MINUTES_PER_DAY = 24 * 60;
 
@@ -18,8 +16,9 @@ const optionalText = z
 /**
  * Accepts a phone number in any common format and stores it in E.164, e.g.
  * `+15145550101`; `formatPhone` turns it back into something readable. Numbers
- * without a country code are read as Canadian. Extensions are rejected, since
- * E.164 has no room for them.
+ * without a country code are read as North American, unless they only make
+ * sense with one (see `addMissingPlus`). Extensions are rejected, since E.164
+ * has no room for them.
  */
 const phoneSchema = z
   .string()
@@ -40,9 +39,8 @@ const phoneSchema = z
 
 function toE164(value: string): string | null {
   if (/[^\d\s()+.\-]/.test(value)) return null;
-  // `00` is the international prefix in most of the world, but not in Canada
   const phone = parsePhoneNumberFromString(
-    value.replace(/^00/, "+"),
+    addMissingPlus(value),
     DEFAULT_PHONE_COUNTRY,
   );
   return phone?.isValid() && !phone.ext ? phone.number : null;
