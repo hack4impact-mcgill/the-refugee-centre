@@ -83,7 +83,10 @@ function matchesFilters(
 }
 
 type ShiftHistoryTableProps = {
-  /** Shown in this order until a column is sorted: newest shift first. */
+  /**
+   * Shown in this order until a column is sorted: Not Marked first, then the
+   * rest, each newest shift first.
+   */
   rows: ShiftHistoryRow[];
   positionNames: string[];
 };
