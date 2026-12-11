@@ -1,5 +1,5 @@
 import { getVolunteerTableData } from "@/lib/volunteers.server";
-import { formatAvailabilityWindow } from "@/lib/volunteers";
+import { formatAvailabilityWindow, formatPhone } from "@/lib/volunteers";
 import { z } from "zod";
 import { isSignedIn, unauthorized } from "@/lib/supabase/server";
 
@@ -7,8 +7,9 @@ import { isSignedIn, unauthorized } from "@/lib/supabase/server";
 function csvCell(value: string | number | null): string {
   const text = String(value ?? "");
 
-  // valid formatted phone numbers don't need the apostrophe
-  const isPhoneNumber = /^\+1 \(\d{3}\) \d{3}-\d{4}$/.test(text);
+  // phone numbers (from formatPhone) don't need the apostrophe: a `+` followed
+  // only by digits, spaces, brackets and hyphens can't call a function
+  const isPhoneNumber = /^\+[\d ()-]+$/.test(text);
 
   // protect other values that could be interpreted as spreadsheet formulas.
   const safeText =
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
   const rows = volunteersToExport.map((volunteer) => [
     volunteer.name,
     volunteer.email,
-    volunteer.phone,
+    formatPhone(volunteer.phone),
     volunteer.languages.join(", "),
     volunteer.positions.map((position) => position.name).join(", "),
     volunteer.attendedShifts,

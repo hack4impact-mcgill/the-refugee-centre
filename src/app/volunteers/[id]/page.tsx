@@ -7,7 +7,7 @@ import NoShowLimitBadge from "@/components/no-show-limit-badge";
 import { DayOfWeek } from "@/generated/prisma/enums";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
 import { shiftHistoryHref } from "@/lib/shift-history";
-import { formatDayName, formatTimeRange } from "@/lib/volunteers";
+import { formatDayName, formatPhone, formatTimeRange } from "@/lib/volunteers";
 import { getVolunteerProfile } from "@/lib/volunteers.server";
 
 export const metadata: Metadata = {
@@ -96,7 +96,10 @@ export default async function VolunteerProfilePage({
       <dl className="flex flex-col gap-4 px-8 py-4">
         <ProfileField label="Name" value={volunteer.name} />
         <ProfileField label="Email" value={volunteer.email} />
-        <ProfileField label="Phone Number" value={volunteer.phone} />
+        <ProfileField
+          label="Phone Number"
+          value={formatPhone(volunteer.phone)}
+        />
         <ProfileField
           label="Spoken Languages"
           value={volunteer.languages.join(", ")}

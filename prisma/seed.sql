@@ -25,14 +25,14 @@ INSERT INTO positions (name) VALUES
 ON CONFLICT (name) DO NOTHING;
 
 INSERT INTO volunteers (id, name, email, phone, languages, notes) VALUES
-  ('5eed0000-0000-4000-8000-000000000101', 'Amara Okafor', 'amara.okafor@example.com', '+1 (514) 555-0101', ARRAY['English', 'French']::language[], 'Prefers morning shifts.'),
-  ('5eed0000-0000-4000-8000-000000000102', 'Diego Fernández', 'diego.fernandez@example.com', '+1 (514) 555-0102', ARRAY['Spanish', 'English', 'French']::language[], NULL),
-  ('5eed0000-0000-4000-8000-000000000103', 'Layla Haddad', 'layla.haddad@example.com', '+1 (514) 555-0103', ARRAY['Arabic', 'French', 'English']::language[], 'Can help translate intake forms.'),
-  ('5eed0000-0000-4000-8000-000000000104', 'Olena Kovalenko', 'olena.kovalenko@example.com', '+1 (514) 555-0104', ARRAY['Ukrainian', 'Russian', 'English']::language[], NULL),
-  ('5eed0000-0000-4000-8000-000000000105', 'Wei Zhang', 'wei.zhang@example.com', '+1 (514) 555-0105', ARRAY['Mandarin', 'English']::language[], NULL),
-  ('5eed0000-0000-4000-8000-000000000106', 'Reza Ahmadi', 'reza.ahmadi@example.com', '+1 (514) 555-0106', ARRAY['Farsi', 'English', 'French']::language[], 'On leave until January.'),
+  ('5eed0000-0000-4000-8000-000000000101', 'Amara Okafor', 'amara.okafor@example.com', '+15145550101', ARRAY['English', 'French']::language[], 'Prefers morning shifts.'),
+  ('5eed0000-0000-4000-8000-000000000102', 'Diego Fernández', 'diego.fernandez@example.com', '+15145550102', ARRAY['Spanish', 'English', 'French']::language[], NULL),
+  ('5eed0000-0000-4000-8000-000000000103', 'Layla Haddad', 'layla.haddad@example.com', '+15145550103', ARRAY['Arabic', 'French', 'English']::language[], 'Can help translate intake forms.'),
+  ('5eed0000-0000-4000-8000-000000000104', 'Olena Kovalenko', 'olena.kovalenko@example.com', '+15145550104', ARRAY['Ukrainian', 'Russian', 'English']::language[], NULL),
+  ('5eed0000-0000-4000-8000-000000000105', 'Wei Zhang', 'wei.zhang@example.com', '+15145550105', ARRAY['Mandarin', 'English']::language[], NULL),
+  ('5eed0000-0000-4000-8000-000000000106', 'Reza Ahmadi', 'reza.ahmadi@example.com', '+15145550106', ARRAY['Farsi', 'English', 'French']::language[], 'On leave until January.'),
   -- no positions or availability yet
-  ('5eed0000-0000-4000-8000-000000000107', 'Sophie Tremblay', 'sophie.tremblay@example.com', '+1 (514) 555-0107', ARRAY['French', 'English']::language[], NULL),
+  ('5eed0000-0000-4000-8000-000000000107', 'Sophie Tremblay', 'sophie.tremblay@example.com', '+15145550107', ARRAY['French', 'English']::language[], NULL),
   -- only a name and an email so far, to check how sparse rows display
   ('5eed0000-0000-4000-8000-000000000108', 'Samir Benali', 'samir.benali@example.com', NULL, ARRAY[]::language[], NULL);
 

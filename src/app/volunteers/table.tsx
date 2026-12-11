@@ -20,7 +20,7 @@ import {
   shiftHistoryHref,
   type ShiftHistoryGroupId,
 } from "@/lib/shift-history";
-import { formatAvailabilityWindow } from "@/lib/volunteers";
+import { formatAvailabilityWindow, formatPhone } from "@/lib/volunteers";
 import { deleteVolunteers } from "./actions";
 
 /**
@@ -93,7 +93,7 @@ const buildColumns = (
   {
     label: "Phone Number",
     width: "w-[133px]",
-    render: (v) => v.phone,
+    render: (v) => formatPhone(v.phone),
     sortValue: (v) => v.phone,
   },
   {
