@@ -257,6 +257,50 @@ export function repeatChoices(draft: ShiftDraft): (RepeatRule | null)[] {
   return [null, ...(current && !isPreset ? [current] : []), ...presets];
 }
 
+/** The calendar views a link can open the Schedule in */
+export type CalendarView = "timeGridWeek" | "dayGridMonth";
+
+/** A link to the Schedule, opened at a shift with its popup showing */
+export type ShiftFocus = {
+  shiftId: string;
+  /** The shift's day in the centre's time zone, e.g. "2026-12-17" */
+  date: string;
+  /** Month for all-day shifts, which the week view doesn't show */
+  view: CalendarView;
+};
+
+/** The Schedule URL that opens a shift's popup (read by `shiftFocusOf`) */
+export function shiftCalendarHref({
+  id,
+  startTime,
+  allDay,
+}: {
+  id: string;
+  startTime: Date;
+  allDay: boolean;
+}) {
+  const params = new URLSearchParams({
+    shift: id,
+    date: plainDateOf(startTime).toString(),
+  });
+  if (allDay) params.set("view", "month");
+  return `/shifts?${params}`;
+}
+
+/** The shift a Schedule URL's search params open, if any */
+export function shiftFocusOf(
+  params: Record<string, string | string[] | undefined>,
+): ShiftFocus | null {
+  const { shift, date, view } = params;
+  if (typeof shift !== "string" || typeof date !== "string") return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return {
+    shiftId: shift,
+    date,
+    view: view === "month" ? "dayGridMonth" : "timeGridWeek",
+  };
+}
+
 /** Used in shift pop up to find event on the page for anchoring */
 export function shiftEventClass(id: string) {
   return `shift-${id}`;
