@@ -14,6 +14,7 @@ import { Language } from "@/generated/prisma/enums";
 import { toast } from "@/components/toast";
 import MultiSelect from "@/components/multi-select";
 import type { VolunteerRecord } from "@/lib/schemas/volunteer";
+import { formatPhone } from "@/lib/volunteers";
 import {
   createVolunteer,
   updateVolunteer,
@@ -199,7 +200,7 @@ export default function VolunteerForm({
           type="tel"
           autoComplete="off"
           placeholder="+1 (XXX) XXX-XXXX"
-          defaultValue={volunteer?.phone ?? ""}
+          defaultValue={formatPhone(volunteer?.phone ?? null) ?? ""}
           error={fieldErrors.phone}
         />
 
