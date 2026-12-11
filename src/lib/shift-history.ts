@@ -1,4 +1,8 @@
-import type { AssignmentStatus, Attendance } from "@/generated/prisma/enums";
+import type {
+  AssignmentStatus,
+  Attendance,
+  ShiftLocation,
+} from "@/generated/prisma/enums";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
 import { allDaySpanDays } from "@/lib/shifts";
 
@@ -15,6 +19,23 @@ export type ShiftHistoryRow = {
   statusLabel: string;
   /** Null unless the volunteer attended. */
   hours: number | null;
+};
+
+/** One row of the Upcoming page: one shift that hasn't started yet. */
+export type UpcomingShiftRow = {
+  /** The shift's id. */
+  id: string;
+  position: string;
+  startTime: Date;
+  endTime: Date;
+  allDay: boolean;
+  location: ShiftLocation;
+  volunteersNeeded: number;
+  accepted: number;
+  /** Offers sent that haven't been answered yet (PENDING). */
+  awaitingReply: number;
+  /** Volunteers assigned whose offer hasn't been sent yet (ASSIGNED). */
+  notSent: number;
 };
 
 type ShiftTimes = { startTime: Date; endTime: Date; allDay: boolean };
