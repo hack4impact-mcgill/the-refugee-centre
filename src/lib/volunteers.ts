@@ -1,11 +1,5 @@
-import {
-  type CountryCode,
-  parsePhoneNumberFromString,
-} from "libphonenumber-js";
+import { parsePhoneNumberFromString } from "libphonenumber-js";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
-
-/** The country a phone number is read as when it has no country code. */
-export const DEFAULT_PHONE_COUNTRY: CountryCode = "CA";
 
 /**
  * Formats a stored E.164 number for people to read: `+1 (514) 555-0101` for

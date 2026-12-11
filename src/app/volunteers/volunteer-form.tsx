@@ -13,8 +13,8 @@ import { BsSaveFill } from "react-icons/bs";
 import { Language } from "@/generated/prisma/enums";
 import { toast } from "@/components/toast";
 import MultiSelect from "@/components/multi-select";
+import PhoneInput from "@/components/phone-input";
 import type { VolunteerRecord } from "@/lib/schemas/volunteer";
-import { formatPhone } from "@/lib/volunteers";
 import {
   createVolunteer,
   updateVolunteer,
@@ -194,15 +194,18 @@ export default function VolunteerForm({
           defaultValue={volunteer?.email ?? ""}
           error={fieldErrors.email}
         />
-        <TextField
-          id="phone"
-          label="Phone Number"
-          type="tel"
-          autoComplete="off"
-          placeholder="+1 (XXX) XXX-XXXX"
-          defaultValue={formatPhone(volunteer?.phone ?? null) ?? ""}
-          error={fieldErrors.phone}
-        />
+        <FormField id="phone" label="Phone Number" error={fieldErrors.phone}>
+          <PhoneInput
+            id="phone"
+            name="phone"
+            autoComplete="off"
+            placeholder="(514) 555-0101"
+            defaultValue={volunteer?.phone}
+            aria-invalid={fieldErrors.phone ? true : undefined}
+            aria-describedby={fieldErrors.phone ? "phone-error" : undefined}
+            className={inputClassName}
+          />
+        </FormField>
 
         <FormField id="languages" label="Spoken Languages">
           <div className="w-full max-w-90">
