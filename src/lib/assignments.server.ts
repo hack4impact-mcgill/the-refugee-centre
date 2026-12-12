@@ -198,8 +198,8 @@ const REPLIES: ShownStatus[] = [
 
 /**
  * Shifts overlapping `start`–`end` (the dates the calendar shows) that haven't
- * ended, with volunteers still ASSIGNED (their offer email not sent yet),
- * soonest first, for the "Send emails" confirmation.
+ * ended, with volunteers still ASSIGNED (their offer email not sent yet) or
+ * open spots, soonest first, for the "Send emails" dialog.
  */
 export async function getUnsentOffers({
   start,
@@ -212,7 +212,6 @@ export async function getUnsentOffers({
     where: {
       startTime: { lt: end },
       endTime: { gt: start, gte: new Date() },
-      assignments: { some: { status: "ASSIGNED" } },
     },
     orderBy: [{ startTime: "asc" }, { position: { name: "asc" } }],
     select: {
@@ -220,22 +219,37 @@ export async function getUnsentOffers({
       startTime: true,
       endTime: true,
       allDay: true,
+      location: true,
+      address: true,
+      volunteersNeeded: true,
       position: { select: { name: true } },
+      _count: {
+        select: {
+          assignments: { where: { status: { in: [...ACTIVE_STATUSES] } } },
+        },
+      },
       assignments: {
         where: { status: "ASSIGNED" },
         orderBy: [{ createdAt: "asc" }, { volunteer: { name: "asc" } }],
-        select: { volunteer: { select: { id: true, name: true } } },
+        select: {
+          volunteer: { select: { id: true, name: true, email: true } },
+        },
       },
     },
   });
-  return shifts.map((shift) => ({
-    id: shift.id,
-    start: shift.startTime.toISOString(),
-    end: shift.endTime.toISOString(),
-    allDay: shift.allDay,
-    position: shift.position.name,
-    volunteers: shift.assignments.map(({ volunteer }) => volunteer),
-  }));
+  return shifts
+    .map((shift) => ({
+      id: shift.id,
+      start: shift.startTime.toISOString(),
+      end: shift.endTime.toISOString(),
+      allDay: shift.allDay,
+      position: shift.position.name,
+      location: shift.location,
+      address: shift.address,
+      volunteers: shift.assignments.map(({ volunteer }) => volunteer),
+      openSpots: Math.max(0, shift.volunteersNeeded - shift._count.assignments),
+    }))
+    .filter(({ volunteers, openSpots }) => volunteers.length || openSpots);
 }
 
 /**

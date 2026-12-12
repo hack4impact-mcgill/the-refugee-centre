@@ -1,4 +1,8 @@
-import type { AssignmentStatus, Language } from "@/generated/prisma/enums";
+import type {
+  AssignmentStatus,
+  Language,
+  ShiftLocation,
+} from "@/generated/prisma/enums";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
 import { isCovered } from "@/lib/ranking/filters";
 import { shiftTimeRanges } from "@/lib/ranking/time";
@@ -59,8 +63,8 @@ export type AssignmentsResult = {
 };
 
 /**
- * A shift with volunteers whose offer email isn't sent yet (ASSIGNED), as
- * GET /api/offers lists them
+ * A shift with volunteers whose offer email isn't sent yet (ASSIGNED), open
+ * spots, or both, as GET /api/offers lists them
  */
 export type UnsentShift = {
   id: string;
@@ -69,7 +73,11 @@ export type UnsentShift = {
   end: string;
   allDay: boolean;
   position: string;
-  volunteers: { id: string; name: string }[];
+  location: ShiftLocation;
+  address: string | null;
+  volunteers: { id: string; name: string; email: string }[];
+  /** Spots no volunteer holds (see `ACTIVE_STATUSES`) */
+  openSpots: number;
 };
 
 /**
