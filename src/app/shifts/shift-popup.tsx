@@ -141,11 +141,10 @@ export default function ShiftPopup({
   });
 
   const [tab, setTab] = useState<Tab>("info");
-  // Clicked in the summary: their row is brought into view on the Volunteers
-  // tab. Cleared on switching tab, so coming back doesn't do it again.
-  const [highlightedVolunteerId, setHighlightedVolunteerId] = useState<
-    string | null
-  >(null);
+  // Clicked in the summary (a volunteer's id, or EMPTY_ROW): their row is
+  // brought into view on the Volunteers tab. Cleared on switching tab, so
+  // coming back doesn't do it again.
+  const [highlightedRow, setHighlightedRow] = useState<string | null>(null);
   // For a shift in a series, saving or deleting first asks which shifts of
   // the series it applies to.
   const [confirming, setConfirming] = useState<"save" | "delete" | null>(null);
@@ -155,6 +154,9 @@ export default function ShiftPopup({
   // straight into the form.
   const [editRequested, setEditRequested] = useState(draft.isNew);
   const editing = editRequested || draft.revert !== null;
+  const summarizing = !editing && !confirming;
+  // Which side of the shift the popup is on, and where the shift was then
+  const placed = useRef<{ start: Date; end: Date; flipped: boolean }>(null);
 
   // Wrap view changes in `resizing` to animate them
   const resizing = usePopupMotion(popupRef, (popup) =>
@@ -231,9 +233,15 @@ export default function ShiftPopup({
       const height = popup.offsetHeight;
 
       // Prefer the right of the shift, flip to the left when it doesn't fit.
-      let left = anchor.right + POPUP_GAP;
-      const flipped = left + width > window.innerWidth - POPUP_GAP;
-      if (flipped) left = anchor.left - width - POPUP_GAP;
+      // Stay on that side until the shift moves: the form can be narrower
+      // than the summary, and would otherwise jump across when it fits.
+      const right = anchor.right + POPUP_GAP;
+      const flipped =
+        placed.current?.start === start && placed.current.end === end
+          ? placed.current.flipped
+          : right + width > window.innerWidth - POPUP_GAP;
+      placed.current = { start, end, flipped };
+      const left = flipped ? anchor.left - width - POPUP_GAP : right;
 
       const anchorMiddle = anchor.top + anchor.height / 2;
       const top = clampToViewport(
@@ -309,7 +317,12 @@ export default function ShiftPopup({
         draft.isNew ? "New shift" : editing ? "Edit shift" : "Shift details"
       }
       style={position}
-      className="shift-popup-enter fixed z-50 flex max-h-[calc(100vh-2rem)] w-100 flex-col"
+      className={`shift-popup-enter fixed z-50 flex max-h-[calc(100vh-2rem)] flex-col ${
+        summarizing
+          ? // As wide as the title needs, within limits (and the screen)
+            "w-max max-w-[min(31.5rem,calc(100vw-1rem))] min-w-[min(25rem,calc(100vw-1rem))]"
+          : "w-100 max-w-[calc(100vw-1rem)]"
+      }`}
     >
       {confirming ? (
         <div className={cardClassName}>
@@ -329,7 +342,7 @@ export default function ShiftPopup({
             onCancel={() => resizing(() => setConfirming(null))}
           />
         </div>
-      ) : !editing ? (
+      ) : summarizing ? (
         <div className={cardClassName}>
           <ShiftSummary
             draft={draft}
@@ -337,10 +350,10 @@ export default function ShiftPopup({
             deleting={pending === "delete"}
             editButtonRef={editButtonRef}
             onEdit={() => resizing(() => setEditRequested(true))}
-            onOpenVolunteer={(volunteerId) =>
+            onOpenVolunteers={(row) =>
               resizing(() => {
                 setTab("volunteers");
-                setHighlightedVolunteerId(volunteerId);
+                setHighlightedRow(row);
                 setEditRequested(true);
               })
             }
@@ -366,7 +379,7 @@ export default function ShiftPopup({
                     if (isActive) return;
                     resizing(() => {
                       setTab(option.id);
-                      setHighlightedVolunteerId(null);
+                      setHighlightedRow(null);
                     });
                   }}
                   className={`-mb-px cursor-pointer rounded-t-lg border border-sandstone-400 px-2.5 py-1.5 text-body2 font-bold transition-colors not-first:-ml-px ${
@@ -597,7 +610,7 @@ export default function ShiftPopup({
                   draft={draft}
                   volunteers={volunteers}
                   state={assignments}
-                  highlightedVolunteerId={highlightedVolunteerId}
+                  highlightedRow={highlightedRow}
                 />
               </div>
             )}
