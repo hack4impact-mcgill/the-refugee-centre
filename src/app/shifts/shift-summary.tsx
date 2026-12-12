@@ -192,68 +192,58 @@ export default function ShiftSummary({
             ) : assignments.loading ? (
               <span className="text-sandstone-600">Loading volunteers…</span>
             ) : (
-              <>
-                {assignments.active.length === 0 && (
-                  <span className="text-sandstone-600">
-                    No one assigned yet
-                  </span>
+              <ul
+                aria-label="Volunteers on this shift"
+                // Wraps onto as many rows as it needs
+                className="flex flex-wrap gap-1.5 pt-1"
+              >
+                {assignments.active.map(({ volunteerId, name, status }) => (
+                  <li key={volunteerId} className="flex max-w-full min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenVolunteers(volunteerId)}
+                      // The whole name, as only the first is shown
+                      title={`${name} (${STATUS_STYLES[status].label})`}
+                      // A name too long for one row is cut short rather than
+                      // overflowing.
+                      className={`${pillClassName} pr-2.5 ${STATUS_STYLES[status].pill}`}
+                    >
+                      <span
+                        aria-hidden
+                        className={`${avatarClassName} text-[11px] leading-none text-sandstone-900 ${STATUS_STYLES[status].avatar}`}
+                      >
+                        {initialsOf(name)}
+                      </span>
+                      <span aria-hidden className="truncate text-sandstone-900">
+                        {name.split(/\s+/)[0]}
+                      </span>
+                      <span className="sr-only">
+                        {name} ({STATUS_STYLES[status].label})
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {/* Just one, however many volunteers are missing */}
+                {openSpots > 0 && (
+                  <li className="flex">
+                    <button
+                      type="button"
+                      onClick={() => onOpenVolunteers(EMPTY_ROW)}
+                      aria-label={addLabel}
+                      title={addLabel}
+                      className={`${pillClassName} border-dashed border-sandstone-500 bg-sandstone-200 pr-1.5 text-sandstone-700`}
+                    >
+                      <span
+                        aria-hidden
+                        className={`${avatarClassName} bg-sandstone-400`}
+                      >
+                        <BsPerson className="size-3.5" />
+                      </span>
+                      <BsPlus aria-hidden className="size-4" />
+                    </button>
+                  </li>
                 )}
-                <ul
-                  aria-label="Volunteers on this shift"
-                  // Wraps onto as many rows as it needs
-                  className="flex flex-wrap gap-1.5 pt-1"
-                >
-                  {assignments.active.map(({ volunteerId, name, status }) => (
-                    <li key={volunteerId} className="flex max-w-full min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => onOpenVolunteers(volunteerId)}
-                        // The whole name, as only the first is shown
-                        title={`${name} (${STATUS_STYLES[status].label})`}
-                        // A name too long for one row is cut short rather than
-                        // overflowing.
-                        className={`${pillClassName} pr-2.5 ${STATUS_STYLES[status].pill}`}
-                      >
-                        <span
-                          aria-hidden
-                          className={`${avatarClassName} text-[11px] leading-none text-sandstone-900 ${STATUS_STYLES[status].avatar}`}
-                        >
-                          {initialsOf(name)}
-                        </span>
-                        <span
-                          aria-hidden
-                          className="truncate text-sandstone-900"
-                        >
-                          {name.split(/\s+/)[0]}
-                        </span>
-                        <span className="sr-only">
-                          {name} ({STATUS_STYLES[status].label})
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                  {/* Just one, however many volunteers are missing */}
-                  {openSpots > 0 && (
-                    <li className="flex">
-                      <button
-                        type="button"
-                        onClick={() => onOpenVolunteers(EMPTY_ROW)}
-                        aria-label={addLabel}
-                        title={addLabel}
-                        className={`${pillClassName} border-dashed border-sandstone-500 bg-sandstone-200 pr-1.5 text-sandstone-700`}
-                      >
-                        <span
-                          aria-hidden
-                          className={`${avatarClassName} bg-sandstone-400`}
-                        >
-                          <BsPerson className="size-3.5" />
-                        </span>
-                        <BsPlus aria-hidden className="size-4" />
-                      </button>
-                    </li>
-                  )}
-                </ul>
-              </>
+              </ul>
             )}
           </Row>
 
