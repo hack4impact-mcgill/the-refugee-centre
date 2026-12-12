@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { BsXCircleFill } from "react-icons/bs";
-import { LuPen, LuX } from "react-icons/lu";
+import { LuPen, LuRotateCcw, LuX } from "react-icons/lu";
 import Avatar from "@/components/avatar";
 import ConfirmDialog from "@/components/confirm-dialog";
 import { EmptySlotIcon, emptySlotClassName } from "@/components/empty-slot";
@@ -12,7 +12,7 @@ import {
   volunteerCount,
   type UnsentShift,
 } from "@/lib/assignments";
-import type { OfferTemplate } from "@/lib/offer-email";
+import { DEFAULT_OFFER_TEMPLATE, type OfferTemplate } from "@/lib/offer-email";
 import type { SendOffers } from "@/lib/schemas/assignment";
 import OfferEmails from "./offer-emails";
 import TemplateEditor, { smallButtonClassName } from "./template-editor";
@@ -146,6 +146,10 @@ export default function ShiftConfirmation({
     null,
   );
   const [template, setTemplate] = useState<OfferTemplate | null>(null);
+  // What Cancel on the template step goes back to
+  const [templateBefore, setTemplateBefore] = useState<OfferTemplate | null>(
+    null,
+  );
   // Shifts whose email was opened but not marked as sent yet
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   // What to do once losing unsaved changes is confirmed, while asking
@@ -260,6 +264,7 @@ export default function ShiftConfirmation({
   function handleTemplateSaved(saved: OfferTemplate) {
     setSavedTemplate(saved);
     setTemplate(saved);
+    setTemplateBefore(saved);
   }
 
   let body;
@@ -395,9 +400,25 @@ export default function ShiftConfirmation({
           </>
         ) : step === "template" && template && savedTemplate ? (
           <>
-            <h2 id={titleId} className="text-body1 text-black">
-              Edit the email template:
-            </h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 id={titleId} className="text-body1 text-black">
+                Edit the email template:
+              </h2>
+              {/* Only an edit, like typing: others keep the saved template
+                  until this one is saved. */}
+              <button
+                type="button"
+                onClick={() => setTemplate(DEFAULT_OFFER_TEMPLATE)}
+                disabled={
+                  template.subject === DEFAULT_OFFER_TEMPLATE.subject &&
+                  template.body === DEFAULT_OFFER_TEMPLATE.body
+                }
+                className={smallButtonClassName}
+              >
+                <LuRotateCcw aria-hidden className="size-3.5" />
+                Reset to original
+              </button>
+            </div>
             <div className="min-h-0 overflow-y-auto pr-1">
               <TemplateEditor
                 template={template}
@@ -407,7 +428,17 @@ export default function ShiftConfirmation({
                 previewShift={toEmail[0] ?? shown[0]}
               />
             </div>
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTemplate(templateBefore);
+                  setStep("recipients");
+                }}
+                className="flex cursor-pointer items-center rounded-lg border border-navy-900 px-2.5 py-2 text-body1 leading-5.5 text-navy-900 transition-colors hover:bg-sandstone-200"
+              >
+                Cancel
+              </button>
               <button
                 type="button"
                 onClick={() => setStep("recipients")}
@@ -426,7 +457,10 @@ export default function ShiftConfirmation({
               </h2>
               <button
                 type="button"
-                onClick={() => setStep("template")}
+                onClick={() => {
+                  setTemplateBefore(template);
+                  setStep("template");
+                }}
                 disabled={!template}
                 className={smallButtonClassName}
               >
