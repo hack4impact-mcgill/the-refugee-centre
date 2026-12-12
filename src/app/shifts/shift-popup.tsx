@@ -141,11 +141,10 @@ export default function ShiftPopup({
   });
 
   const [tab, setTab] = useState<Tab>("info");
-  // Clicked in the summary: their row is brought into view on the Volunteers
-  // tab. Cleared on switching tab, so coming back doesn't do it again.
-  const [highlightedVolunteerId, setHighlightedVolunteerId] = useState<
-    string | null
-  >(null);
+  // Clicked in the summary (a volunteer's id, or EMPTY_ROW): their row is
+  // brought into view on the Volunteers tab. Cleared on switching tab, so
+  // coming back doesn't do it again.
+  const [highlightedRow, setHighlightedRow] = useState<string | null>(null);
   // For a shift in a series, saving or deleting first asks which shifts of
   // the series it applies to.
   const [confirming, setConfirming] = useState<"save" | "delete" | null>(null);
@@ -351,10 +350,10 @@ export default function ShiftPopup({
             deleting={pending === "delete"}
             editButtonRef={editButtonRef}
             onEdit={() => resizing(() => setEditRequested(true))}
-            onOpenVolunteer={(volunteerId) =>
+            onOpenVolunteers={(row) =>
               resizing(() => {
                 setTab("volunteers");
-                setHighlightedVolunteerId(volunteerId);
+                setHighlightedRow(row);
                 setEditRequested(true);
               })
             }
@@ -380,7 +379,7 @@ export default function ShiftPopup({
                     if (isActive) return;
                     resizing(() => {
                       setTab(option.id);
-                      setHighlightedVolunteerId(null);
+                      setHighlightedRow(null);
                     });
                   }}
                   className={`-mb-px cursor-pointer rounded-t-lg border border-sandstone-400 px-2.5 py-1.5 text-body2 font-bold transition-colors not-first:-ml-px ${
@@ -611,7 +610,7 @@ export default function ShiftPopup({
                   draft={draft}
                   volunteers={volunteers}
                   state={assignments}
-                  highlightedVolunteerId={highlightedVolunteerId}
+                  highlightedRow={highlightedRow}
                 />
               </div>
             )}
