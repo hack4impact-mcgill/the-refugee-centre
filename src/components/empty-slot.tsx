@@ -1,4 +1,5 @@
 import { BsPerson, BsPlus } from "react-icons/bs";
+import Avatar from "@/components/avatar";
 
 /** Colours of the pill around an `EmptySlotIcon` */
 export const emptySlotClassName =
@@ -8,12 +9,9 @@ export const emptySlotClassName =
 export function EmptySlotIcon() {
   return (
     <>
-      <span
-        aria-hidden
-        className="flex size-5.5 shrink-0 items-center justify-center rounded-full border border-sandstone-100 bg-sandstone-400"
-      >
+      <Avatar className="bg-sandstone-400">
         <BsPerson className="size-3.5" />
-      </span>
+      </Avatar>
       <BsPlus aria-hidden className="size-4" />
     </>
   );

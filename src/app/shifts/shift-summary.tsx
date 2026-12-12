@@ -9,6 +9,8 @@ import {
   BsPersonFill,
 } from "react-icons/bs";
 import { LuCopy, LuPen, LuTrash2, LuX } from "react-icons/lu";
+import Avatar from "@/components/avatar";
+import { EmptySlotIcon, emptySlotClassName } from "@/components/empty-slot";
 import { initialsOf, STATUS_STYLES, volunteerCount } from "@/lib/assignments";
 import { TRC_ADDRESS } from "@/lib/schemas/shift";
 import {
@@ -19,7 +21,6 @@ import {
   titleOf,
   type ShiftDraft,
 } from "@/lib/shifts";
-import { EmptySlotIcon, emptySlotClassName } from "./empty-slot";
 import type { ShiftAssignments } from "./use-shift-assignments";
 import { EMPTY_ROW } from "./volunteer-assignments";
 
@@ -30,9 +31,6 @@ const iconButtonClassName =
 // Keyboard focus shows the hover shade
 const pillClassName =
   "flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full border py-0.5 pl-0.5 whitespace-nowrap outline-none transition-[filter] hover:brightness-95 focus-visible:brightness-95";
-
-const avatarClassName =
-  "flex size-5.5 shrink-0 items-center justify-center rounded-full border border-sandstone-100";
 
 /**
  * One line each: "The Refugee Centre" then its address at TRC, just the
@@ -207,12 +205,11 @@ export default function ShiftSummary({
                       // overflowing.
                       className={`${pillClassName} pr-2.5 ${STATUS_STYLES[status].pill}`}
                     >
-                      <span
-                        aria-hidden
-                        className={`${avatarClassName} text-[11px] leading-none text-sandstone-900 ${STATUS_STYLES[status].avatar}`}
+                      <Avatar
+                        className={`text-sandstone-900 ${STATUS_STYLES[status].avatar}`}
                       >
                         {initialsOf(name)}
-                      </span>
+                      </Avatar>
                       <span aria-hidden className="truncate text-sandstone-900">
                         {name.split(/\s+/)[0]}
                       </span>

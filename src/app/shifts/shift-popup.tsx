@@ -20,6 +20,7 @@ import {
 import Field, { fieldClassName } from "@/components/field";
 import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
+import PositionCombobox from "@/components/position-combobox";
 import { toast } from "@/components/toast";
 import { Language, ShiftLocation } from "@/generated/prisma/enums";
 import { volunteerCount, type VolunteerOption } from "@/lib/assignments";
@@ -38,7 +39,6 @@ import {
   type ShiftDraft,
 } from "@/lib/shifts";
 import { appearFrom, layoutBox, usePopupMotion } from "./popup-motion";
-import PositionCombobox from "./position-combobox";
 import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
 import ShiftSummary from "./shift-summary";

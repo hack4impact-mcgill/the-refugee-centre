@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { BsBoxArrowUpRight, BsXCircleFill } from "react-icons/bs";
+import Avatar from "@/components/avatar";
+import { EmptySlotIcon, emptySlotClassName } from "@/components/empty-slot";
 import { toast } from "@/components/toast";
 import {
   initialsOf,
@@ -9,8 +11,6 @@ import {
   type UnsentShift,
 } from "@/lib/assignments";
 import type { SendOffers } from "@/lib/schemas/assignment";
-import { EmptySlotIcon, emptySlotClassName } from "./empty-slot";
-
 /** One volunteer's offer on one shift */
 const offerKey = (shiftId: string, volunteerId: string) =>
   `${shiftId}:${volunteerId}`;
@@ -55,12 +55,7 @@ function RecipientChip({
 }) {
   return (
     <li className="flex items-center gap-1.5 rounded-3xl border border-yellow-500 bg-yellow-200 py-1 pr-2 pl-1 text-yellow-900">
-      <span
-        aria-hidden
-        className="flex size-5.5 shrink-0 items-center justify-center rounded-full border border-sandstone-100 bg-yellow-400 text-[11px] leading-none"
-      >
-        {initialsOf(name)}
-      </span>
+      <Avatar className="bg-yellow-400">{initialsOf(name)}</Avatar>
       <span className="text-body2">{name.split(/\s+/)[0]}</span>
       <button
         type="button"

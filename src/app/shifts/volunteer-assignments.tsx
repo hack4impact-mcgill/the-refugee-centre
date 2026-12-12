@@ -17,6 +17,9 @@ import {
   BsSearch,
 } from "react-icons/bs";
 import { FaMagic } from "react-icons/fa";
+import Avatar from "@/components/avatar";
+import StatusMenu from "@/components/status-menu";
+import { useAnchoredPosition } from "@/components/use-anchored-position";
 import {
   fitCheckFor,
   initialsOf,
@@ -29,8 +32,6 @@ import { searchByName } from "@/lib/search";
 import type { ShiftDraft } from "@/lib/shifts";
 import EmptyRow, { useEmptyRows } from "./empty-row";
 import { reducedMotion } from "./popup-motion";
-import StatusMenu from "./status-menu";
-import { useAnchoredPosition } from "./use-anchored-position";
 import type { ShiftAssignments } from "./use-shift-assignments";
 
 /** `highlightedRow` for the first empty row, rather than a volunteer's */
@@ -104,14 +105,13 @@ function VolunteerRow({
       }`}
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        <span
-          aria-hidden
-          className={`flex size-5.5 shrink-0 items-center justify-center rounded-full border border-sandstone-100 text-[11px] leading-none text-sandstone-900 ${
+        <Avatar
+          className={`text-sandstone-900 ${
             status ? STATUS_STYLES[status].avatar : "bg-sandstone-400"
           }`}
         >
           {initialsOf(name)}
-        </span>
+        </Avatar>
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-body2 text-sandstone-900">{name}</span>
           {languages.length > 0 && (
