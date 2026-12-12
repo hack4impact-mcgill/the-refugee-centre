@@ -99,14 +99,15 @@ export default function ShiftSummary({
 
   return (
     <div className="flex min-h-0 flex-col gap-1 p-3">
-      {/* The title shares the buttons' row, its first line centred on them
-          (28px line + 2px either side = the 32px buttons). It wraps under
-          itself if long, beside the buttons. */}
-      <div className="flex shrink-0 items-start gap-2">
-        <h2 className="min-w-0 flex-1 px-1 py-0.5 text-h5 font-normal! wrap-break-word text-navy-900">
+      {/* The title shares the buttons' row (28px line + 2px either side = the
+          32px buttons), widening the popup if it needs to. If it's too long
+          for that even at the popup's widest, the buttons go on a row above
+          it (wrap-reverse). Longer still, it wraps; it's never cut short. */}
+      <div className="flex shrink-0 flex-wrap-reverse gap-x-8">
+        <h2 className="max-w-full min-w-0 px-1 py-0.5 text-h5 font-normal! text-balance wrap-break-word text-navy-900">
           {titleOf(draft)}
         </h2>
-        <div className="flex shrink-0 gap-1">
+        <div className="ml-auto flex shrink-0 gap-1">
           <button
             ref={editButtonRef}
             type="button"
@@ -149,8 +150,9 @@ export default function ShiftSummary({
       </div>
 
       {/* The title and buttons stay put; the rest scrolls if a long list of
-          volunteers makes it taller than the popup can be */}
-      <div className="flex min-h-0 flex-col gap-1 overflow-y-auto wrap-break-word">
+          volunteers makes it taller than the popup can be. Only the title sets
+          the popup's width, so this takes what it's given (contain). */}
+      <div className="flex min-h-0 flex-col gap-1 overflow-y-auto wrap-break-word contain-inline-size">
         <dl className="flex flex-col gap-3 px-1 pt-2 text-body2 text-navy-900">
           <Row icon={BsClock} label="When">
             <span>{formatDateLine(draft)}</span>
