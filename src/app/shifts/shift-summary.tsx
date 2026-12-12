@@ -192,7 +192,7 @@ export default function ShiftSummary({
                     <button
                       type="button"
                       onClick={() => onOpenVolunteer(volunteerId)}
-                      // The whole name, in case it's cut short
+                      // The whole name, as only the first is shown
                       title={`${name} (${STATUS_STYLES[status].label})`}
                       // A name too long for one row is cut short rather than
                       // overflowing. Keyboard focus shows the hover shade.
@@ -204,11 +204,11 @@ export default function ShiftSummary({
                       >
                         {initialsOf(name)}
                       </span>
-                      <span className="truncate text-sandstone-900">
-                        {name}
+                      <span aria-hidden className="truncate text-sandstone-900">
+                        {name.split(/\s+/)[0]}
                       </span>
                       <span className="sr-only">
-                        ({STATUS_STYLES[status].label})
+                        {name} ({STATUS_STYLES[status].label})
                       </span>
                     </button>
                   </li>
