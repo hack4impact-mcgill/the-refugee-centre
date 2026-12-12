@@ -38,8 +38,9 @@ import type { ShiftAssignments } from "./use-shift-assignments";
 export const EMPTY_ROW = "empty";
 
 /**
- * Arriving from the summary: scrolls a row into view, focuses it, and flashes
- * it so it's easy to spot. Returns a function that ends the flash.
+ * Arriving from a volunteer or open spot clicked in the summary or the "Send
+ * emails" dialog: scrolls their row into view, focuses it, and flashes it so
+ * it's easy to spot. Returns a function that ends the flash.
  */
 function highlight(row: HTMLElement) {
   // Scrolls just the Volunteers panel: scrollIntoView (or focusing without
@@ -234,12 +235,14 @@ export default function VolunteerAssignments({
   }
   const activeMatch = emptyRows > 0 ? matches[activeIndex] : undefined;
 
-  // Only when the tab opens, not if the row is later removed and comes back
+  // Only when the tab opens (or once its rows have loaded), not if the row is
+  // later removed and comes back
   useEffect(() => {
+    if (loading) return;
     const row =
       sectionRef.current?.querySelector<HTMLElement>("[data-highlighted]");
     if (row) return highlight(row);
-  }, []);
+  }, [loading]);
 
   // Keep the active option in view while moving through a long list.
   useEffect(() => {

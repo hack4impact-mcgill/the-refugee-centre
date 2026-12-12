@@ -54,6 +54,11 @@ export type ShiftDraft = ShiftDetails & {
   repeat: RepeatRule | null;
   /** When the shift starts as saved, before any drag (null for a new shift) */
   savedStart: Date | null;
+  /**
+   * The row of the Volunteers tab (a volunteer's id, or EMPTY_ROW) its popup
+   * opens at, rather than on the summary
+   */
+  openRow?: string;
 };
 
 /** The calendar title of a shift being edited */

@@ -11,6 +11,8 @@ import {
   type UnsentShift,
 } from "@/lib/assignments";
 import type { SendOffers } from "@/lib/schemas/assignment";
+import { EMPTY_ROW } from "./volunteer-assignments";
+
 /** One volunteer's offer on one shift */
 const offerKey = (shiftId: string, volunteerId: string) =>
   `${shiftId}:${volunteerId}`;
@@ -46,17 +48,29 @@ function byDay(shifts: UnsentShift[]) {
 
 function RecipientChip({
   name,
+  onOpen,
   onRemove,
   disabled,
 }: {
   name: string;
+  onOpen: () => void;
   onRemove: () => void;
   disabled: boolean;
 }) {
   return (
-    <li className="flex items-center gap-1.5 rounded-3xl border border-yellow-500 bg-yellow-200 py-1 pr-2 pl-1 text-yellow-900">
-      <Avatar className="bg-yellow-400">{initialsOf(name)}</Avatar>
-      <span className="text-body2">{name.split(/\s+/)[0]}</span>
+    <li className="flex items-center rounded-3xl border border-yellow-500 bg-yellow-200 pr-2 text-yellow-900 transition-[filter] hover:brightness-95">
+      <button
+        type="button"
+        onClick={onOpen}
+        disabled={disabled}
+        // The whole name, as only the first is shown
+        title={name}
+        aria-label={`Show ${name} on the shift`}
+        className="flex cursor-pointer items-center gap-1.5 rounded-l-3xl py-1 pr-1.5 pl-1 disabled:cursor-not-allowed"
+      >
+        <Avatar className="bg-yellow-400">{initialsOf(name)}</Avatar>
+        <span className="text-body2">{name.split(/\s+/)[0]}</span>
+      </button>
       <button
         type="button"
         aria-label={`Don't email ${name}`}
@@ -71,14 +85,25 @@ function RecipientChip({
 }
 
 /** A spot on the shift that nobody has been assigned */
-function EmptySlotChip() {
+function EmptySlotChip({
+  onOpen,
+  disabled,
+}: {
+  onOpen: () => void;
+  disabled: boolean;
+}) {
   return (
-    <li
-      title="Open spot"
-      className={`flex items-center gap-1.5 rounded-3xl border py-1 pr-2 pl-1 ${emptySlotClassName}`}
-    >
-      <EmptySlotIcon />
-      <span className="sr-only">Open spot</span>
+    <li className="flex">
+      <button
+        type="button"
+        onClick={onOpen}
+        disabled={disabled}
+        title="Add a volunteer"
+        aria-label="Add a volunteer"
+        className={`flex cursor-pointer items-center gap-1.5 rounded-3xl border py-1 pr-2 pl-1 transition-[filter] hover:brightness-95 disabled:cursor-not-allowed ${emptySlotClassName}`}
+      >
+        <EmptySlotIcon />
+      </button>
     </li>
   );
 }
@@ -88,17 +113,21 @@ function EmptySlotChip() {
  * calendar shows) that haven't ended, with volunteers still Assigned (their
  * offer email not sent) or open spots, and on confirming marks those
  * volunteers Pending. Volunteers can be left out of this send with their
- * chip's ×. No email is sent yet.
+ * chip's ×. Clicking a volunteer or open spot opens the shift there instead.
+ * No email is sent yet.
  */
 export default function ShiftConfirmation({
   range,
   onClose,
   onSent,
+  onOpenShift,
 }: {
   range: { start: Date; end: Date };
   onClose: () => void;
   /** After the offers were marked sent */
   onSent: () => void;
+  /** Opens a shift's Volunteers tab, at this volunteer or EMPTY_ROW */
+  onOpenShift: (shiftId: string, row: string) => void;
 }) {
   const titleId = useId();
   // Null while loading
@@ -230,6 +259,7 @@ export default function ShiftConfirmation({
                           key={volunteer.id}
                           name={volunteer.name}
                           disabled={sending}
+                          onOpen={() => onOpenShift(shift.id, volunteer.id)}
                           onRemove={() =>
                             setExcluded((current) =>
                               new Set(current).add(
@@ -240,7 +270,11 @@ export default function ShiftConfirmation({
                         />
                       ))}
                       {Array.from({ length: shift.openSpots }, (_, index) => (
-                        <EmptySlotChip key={`open-${index}`} />
+                        <EmptySlotChip
+                          key={`open-${index}`}
+                          disabled={sending}
+                          onOpen={() => onOpenShift(shift.id, EMPTY_ROW)}
+                        />
                       ))}
                     </ul>
                   </li>

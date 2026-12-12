@@ -140,19 +140,23 @@ export default function ShiftPopup({
     visibility: "hidden",
   });
 
-  const [tab, setTab] = useState<Tab>("info");
-  // Clicked in the summary (a volunteer's id, or EMPTY_ROW): their row is
-  // brought into view on the Volunteers tab. Cleared on switching tab, so
-  // coming back doesn't do it again.
-  const [highlightedRow, setHighlightedRow] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>(draft.openRow ? "volunteers" : "info");
+  // Clicked in the summary or the "Send emails" dialog (a volunteer's id, or
+  // EMPTY_ROW): their row is brought into view on the Volunteers tab. Cleared
+  // on switching tab, so coming back doesn't do it again.
+  const [highlightedRow, setHighlightedRow] = useState<string | null>(
+    draft.openRow ?? null,
+  );
   // For a shift in a series, saving or deleting first asks which shifts of
   // the series it applies to.
   const [confirming, setConfirming] = useState<"save" | "delete" | null>(null);
 
   // A saved shift opens as a read-only summary until Edit is clicked. A new
-  // one, or one just dragged or resized (it has unsaved changes), opens
-  // straight into the form.
-  const [editRequested, setEditRequested] = useState(draft.isNew);
+  // one, one just dragged or resized (it has unsaved changes), or one opened
+  // at a volunteer's row, opens straight into the form.
+  const [editRequested, setEditRequested] = useState(
+    draft.isNew || draft.openRow !== undefined,
+  );
   const editing = editRequested || draft.revert !== null;
   const summarizing = !editing && !confirming;
   // Which side of the shift the popup is on, and where the shift was then

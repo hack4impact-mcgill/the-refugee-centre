@@ -6,6 +6,7 @@ import {
   useCalendarController,
   type DateSelectInfo,
   type DatesSetInfo,
+  type EventApi,
   type EventClickInfo,
   type EventDisplayInfo,
   type EventDropInfo,
@@ -308,8 +309,9 @@ export default function Schedule({
     start: Date;
     end: Date;
   } | null>(null);
-  // Bumped after offers are sent, so an open shift popup reloads its statuses
-  const [offersSent, setOffersSent] = useState(0);
+  // Bumped to remount an open shift popup: after offers are sent, so it reloads
+  // its statuses, and when the "Send emails" dialog opens a shift at a row
+  const [popupVersion, setPopupVersion] = useState(0);
   const loadController = useRef<AbortController | null>(null);
   const loadedRange = useRef<DatesSetInfo | null>(null);
 
@@ -411,10 +413,33 @@ export default function Schedule({
     info.view.calendar.unselect();
   }
 
-  function handleShiftClick(info: EventClickInfo) {
-    const { event } = info;
+  function handleShiftClick({ event }: EventClickInfo) {
     // A new shift is already open, and has no saved details to show
     if (draft?.isNew && draft.id === event.id) return;
+    openShift(event);
+  }
+
+  /**
+   * Opens a shift from the "Send emails" dialog, closing the dialog, as if
+   * `row` (a volunteer's id, or EMPTY_ROW) was clicked in its summary
+   */
+  function openShiftAt(id: string, row: string) {
+    // The popup can still be open if the dialog was opened by keyboard
+    discardDraft();
+    const event = calendar.view?.calendar.getEventById(id);
+    if (!event) {
+      toast.error("Couldn't open the shift", {
+        description: "Refresh the page and try again.",
+      });
+      return;
+    }
+    setSendRange(null);
+    setPopupVersion((version) => version + 1);
+    openShift(event, row);
+  }
+
+  /** Opens a saved shift's popup, on its summary unless given an `openRow` */
+  function openShift(event: EventApi, openRow?: string) {
     const start = event.start ?? new Date();
     const details = detailsFromEvent(event.extendedProps);
 
@@ -428,6 +453,7 @@ export default function Schedule({
       revert: null,
       repeat: repeatOf(details.recurrence),
       savedStart: start,
+      openRow,
     });
   }
 
@@ -822,7 +848,7 @@ export default function Schedule({
 
       {draft && (
         <ShiftPopup
-          key={`${draft.id}:${offersSent}`}
+          key={`${draft.id}:${popupVersion}`}
           draft={draft}
           positions={positions}
           volunteers={volunteers}
@@ -848,7 +874,8 @@ export default function Schedule({
         <ShiftConfirmation
           range={sendRange}
           onClose={() => setSendRange(null)}
-          onSent={() => setOffersSent((count) => count + 1)}
+          onSent={() => setPopupVersion((version) => version + 1)}
+          onOpenShift={openShiftAt}
         />
       )}
 
