@@ -14,7 +14,7 @@ model Volunteer {
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   name      String
   phone     String?
-  email     String?    @unique
+  email     String     @unique
   languages Language[] @default([])
   notes     String?
 

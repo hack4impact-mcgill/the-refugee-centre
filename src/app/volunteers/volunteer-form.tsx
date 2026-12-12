@@ -190,6 +190,7 @@ export default function VolunteerForm({
           id="email"
           label="Email"
           type="email"
+          required
           autoComplete="off"
           defaultValue={volunteer?.email ?? ""}
           error={fieldErrors.email}

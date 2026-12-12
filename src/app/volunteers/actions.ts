@@ -72,7 +72,7 @@ function parseVolunteerForm(
 /** Turns a failed create or update into a message for the form. */
 function writeErrorState(
   error: unknown,
-  email: string | null,
+  email: string,
   action: "add" | "update",
 ): VolunteerFormState {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {

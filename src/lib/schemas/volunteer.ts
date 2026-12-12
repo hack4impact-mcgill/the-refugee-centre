@@ -65,8 +65,8 @@ export const volunteerInputSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .pipe(z.union([z.literal(""), z.email("Enter a valid email address.")]))
-    .transform((email) => email || null),
+    .min(1, "Enter the volunteer's email address.")
+    .pipe(z.email("Enter a valid email address.")),
   phone: phoneSchema,
   languages: z
     .array(z.enum(Language))
@@ -91,7 +91,7 @@ export type VolunteerRecord = {
   id: string;
   createdAt: Date;
   name: string;
-  email: string | null;
+  email: string;
   phone: string | null;
   languages: Language[];
   positions: { id: string; name: string }[];
