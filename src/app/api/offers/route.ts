@@ -27,9 +27,9 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * Sends the offers in an `{ offers: [{ shiftId, volunteerId }] }` body,
- * moving those volunteers from ASSIGNED to PENDING. Answers `{ sent }`, how
- * many were. No email goes out yet.
+ * Marks the offers in an `{ offers: [{ shiftId, volunteerId }] }` body as
+ * sent, moving those volunteers from ASSIGNED to PENDING. Answers `{ sent }`,
+ * how many were. The admin sends the emails from their own email app.
  */
 export async function POST(request: NextRequest) {
   if (!(await isSignedIn())) return unauthorized();

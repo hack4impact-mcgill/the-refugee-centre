@@ -12,11 +12,11 @@ import { LuCopy, LuPen, LuTrash2, LuX } from "react-icons/lu";
 import Avatar from "@/components/avatar";
 import { EmptySlotIcon, emptySlotClassName } from "@/components/empty-slot";
 import { initialsOf, STATUS_STYLES, volunteerCount } from "@/lib/assignments";
-import { TRC_ADDRESS } from "@/lib/schemas/shift";
 import {
   describeRepeat,
   formatDateLine,
   formatTimeLine,
+  locationLines,
   repeatOf,
   titleOf,
   type ShiftDraft,
@@ -31,16 +31,6 @@ const iconButtonClassName =
 // Keyboard focus shows the hover shade
 const pillClassName =
   "flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full border py-0.5 pl-0.5 whitespace-nowrap outline-none transition-[filter] hover:brightness-95 focus-visible:brightness-95";
-
-/**
- * One line each: "The Refugee Centre" then its address at TRC, just the
- * address for Offsite ("Offsite" if none was given), or "Remote"
- */
-function locationLines({ location, address }: ShiftDraft) {
-  if (location === "TRC") return ["The Refugee Centre", TRC_ADDRESS];
-  if (location === "Offsite") return [address.trim() || "Offsite"];
-  return ["Remote"];
-}
 
 /** "1 volunteer · French required · Arabic preferred" */
 function volunteersLine(draft: ShiftDraft) {

@@ -3,6 +3,7 @@ import type { Language, ShiftLocation } from "@/generated/prisma/enums";
 import { defaultEndDate, plainDateOf, type RepeatRule } from "@/lib/recurrence";
 import {
   addressFor,
+  TRC_ADDRESS,
   type SeriesScope,
   type ShiftInput,
   type ShiftRecord,
@@ -350,6 +351,22 @@ export function allDaySpanDays(start: Date, end: Date) {
   return (
     Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)) || 1
   );
+}
+
+/**
+ * One line each: "The Refugee Centre" then its address at TRC, just the
+ * address for Offsite ("Offsite" if none was given), or "Remote"
+ */
+export function locationLines({
+  location,
+  address,
+}: {
+  location: ShiftLocation;
+  address: string | null;
+}) {
+  if (location === "TRC") return ["The Refugee Centre", TRC_ADDRESS];
+  if (location === "Offsite") return [address?.trim() || "Offsite"];
+  return ["Remote"];
 }
 
 export function formatTimeLine(draft: ShiftDraft) {

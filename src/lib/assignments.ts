@@ -1,4 +1,8 @@
-import type { AssignmentStatus, Language } from "@/generated/prisma/enums";
+import type {
+  AssignmentStatus,
+  Language,
+  ShiftLocation,
+} from "@/generated/prisma/enums";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
 import { isCovered } from "@/lib/ranking/filters";
 import { shiftTimeRanges } from "@/lib/ranking/time";
@@ -69,7 +73,9 @@ export type UnsentShift = {
   end: string;
   allDay: boolean;
   position: string;
-  volunteers: { id: string; name: string }[];
+  location: ShiftLocation;
+  address: string | null;
+  volunteers: { id: string; name: string; email: string }[];
   /** Spots no volunteer holds (see `ACTIVE_STATUSES`) */
   openSpots: number;
 };

@@ -199,7 +199,7 @@ const REPLIES: ShownStatus[] = [
 /**
  * Shifts overlapping `start`–`end` (the dates the calendar shows) that haven't
  * ended, with volunteers still ASSIGNED (their offer email not sent yet) or
- * open spots, soonest first, for the "Send emails" confirmation.
+ * open spots, soonest first, for the "Send emails" dialog.
  */
 export async function getUnsentOffers({
   start,
@@ -219,6 +219,8 @@ export async function getUnsentOffers({
       startTime: true,
       endTime: true,
       allDay: true,
+      location: true,
+      address: true,
       volunteersNeeded: true,
       position: { select: { name: true } },
       _count: {
@@ -229,7 +231,9 @@ export async function getUnsentOffers({
       assignments: {
         where: { status: "ASSIGNED" },
         orderBy: [{ createdAt: "asc" }, { volunteer: { name: "asc" } }],
-        select: { volunteer: { select: { id: true, name: true } } },
+        select: {
+          volunteer: { select: { id: true, name: true, email: true } },
+        },
       },
     },
   });
@@ -240,6 +244,8 @@ export async function getUnsentOffers({
       end: shift.endTime.toISOString(),
       allDay: shift.allDay,
       position: shift.position.name,
+      location: shift.location,
+      address: shift.address,
       volunteers: shift.assignments.map(({ volunteer }) => volunteer),
       openSpots: Math.max(0, shift.volunteersNeeded - shift._count.assignments),
     }))
