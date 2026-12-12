@@ -7,7 +7,8 @@ import { isSignedIn, unauthorized } from "@/lib/supabase/server";
 
 /**
  * Lists the shifts overlapping `?start=…&end=…` (ISO dates) that haven't
- * ended, with volunteers whose offer email isn't sent yet (`UnsentShift[]`).
+ * ended, with volunteers whose offer email isn't sent yet or open spots
+ * (`UnsentShift[]`).
  */
 export async function GET(request: NextRequest) {
   if (!(await isSignedIn())) return unauthorized();

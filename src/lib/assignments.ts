@@ -59,8 +59,8 @@ export type AssignmentsResult = {
 };
 
 /**
- * A shift with volunteers whose offer email isn't sent yet (ASSIGNED), as
- * GET /api/offers lists them
+ * A shift with volunteers whose offer email isn't sent yet (ASSIGNED), open
+ * spots, or both, as GET /api/offers lists them
  */
 export type UnsentShift = {
   id: string;
@@ -70,6 +70,8 @@ export type UnsentShift = {
   allDay: boolean;
   position: string;
   volunteers: { id: string; name: string }[];
+  /** Spots no volunteer holds (see `ACTIVE_STATUSES`) */
+  openSpots: number;
 };
 
 /**

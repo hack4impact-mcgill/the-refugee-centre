@@ -6,9 +6,7 @@ import {
   BsCardText,
   BsClock,
   BsGeoAlt,
-  BsPerson,
   BsPersonFill,
-  BsPlus,
 } from "react-icons/bs";
 import { LuCopy, LuPen, LuTrash2, LuX } from "react-icons/lu";
 import { initialsOf, STATUS_STYLES, volunteerCount } from "@/lib/assignments";
@@ -21,6 +19,7 @@ import {
   titleOf,
   type ShiftDraft,
 } from "@/lib/shifts";
+import { EmptySlotIcon, emptySlotClassName } from "./empty-slot";
 import type { ShiftAssignments } from "./use-shift-assignments";
 import { EMPTY_ROW } from "./volunteer-assignments";
 
@@ -231,15 +230,9 @@ export default function ShiftSummary({
                       onClick={() => onOpenVolunteers(EMPTY_ROW)}
                       aria-label={addLabel}
                       title={addLabel}
-                      className={`${pillClassName} border-dashed border-sandstone-500 bg-sandstone-200 pr-1.5 text-sandstone-700`}
+                      className={`${pillClassName} pr-1.5 ${emptySlotClassName}`}
                     >
-                      <span
-                        aria-hidden
-                        className={`${avatarClassName} bg-sandstone-400`}
-                      >
-                        <BsPerson className="size-3.5" />
-                      </span>
-                      <BsPlus aria-hidden className="size-4" />
+                      <EmptySlotIcon />
                     </button>
                   </li>
                 )}

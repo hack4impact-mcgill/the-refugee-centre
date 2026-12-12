@@ -9,6 +9,7 @@ import {
   type UnsentShift,
 } from "@/lib/assignments";
 import type { SendOffers } from "@/lib/schemas/assignment";
+import { EmptySlotIcon, emptySlotClassName } from "./empty-slot";
 
 /** One volunteer's offer on one shift */
 const offerKey = (shiftId: string, volunteerId: string) =>
@@ -74,11 +75,25 @@ function RecipientChip({
   );
 }
 
+/** A spot on the shift that nobody has been assigned */
+function EmptySlotChip() {
+  return (
+    <li
+      title="Open spot"
+      className={`flex items-center gap-1.5 rounded-3xl border py-1 pr-2 pl-1 ${emptySlotClassName}`}
+    >
+      <EmptySlotIcon />
+      <span className="sr-only">Open spot</span>
+    </li>
+  );
+}
+
 /**
  * The "Send emails" confirmation: lists the shifts in `range` (the dates the
  * calendar shows) that haven't ended, with volunteers still Assigned (their
- * offer email not sent), and on confirming marks them Pending. Volunteers can
- * be left out of this send with their chip's ×. No email is sent yet.
+ * offer email not sent) or open spots, and on confirming marks those
+ * volunteers Pending. Volunteers can be left out of this send with their
+ * chip's ×. No email is sent yet.
  */
 export default function ShiftConfirmation({
   range,
@@ -126,7 +141,7 @@ export default function ShiftConfirmation({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [sending, onClose]);
 
-  // Shifts whose volunteers were all left out drop from the list.
+  // Full shifts whose volunteers were all left out drop from the list.
   const shown = useMemo(
     () =>
       (shifts ?? [])
@@ -136,7 +151,7 @@ export default function ShiftConfirmation({
             ({ id }) => !excluded.has(offerKey(shift.id, id)),
           ),
         }))
-        .filter(({ volunteers }) => volunteers.length > 0),
+        .filter(({ volunteers, openSpots }) => volunteers.length || openSpots),
     [shifts, excluded],
   );
   const offers: SendOffers["offers"] = shown.flatMap((shift) =>
@@ -228,6 +243,9 @@ export default function ShiftConfirmation({
                             )
                           }
                         />
+                      ))}
+                      {Array.from({ length: shift.openSpots }, (_, index) => (
+                        <EmptySlotChip key={`open-${index}`} />
                       ))}
                     </ul>
                   </li>
