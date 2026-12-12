@@ -88,7 +88,8 @@ export default function NumberStepper({
         onChange={(event) => setTyped(event.target.value)}
         onBlur={commitTyped}
         onKeyDown={handleKeyDown}
-        className="h-8 w-20 rounded border border-sandstone-300 bg-white text-center text-body1 outline-none focus:border-navy-700"
+        // Without the browser's own arrows, which push the number off centre
+        className="h-8 w-24 [appearance:textfield] rounded border border-sandstone-300 bg-white text-center text-body1 outline-none focus:border-navy-700 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <button
         type="button"
