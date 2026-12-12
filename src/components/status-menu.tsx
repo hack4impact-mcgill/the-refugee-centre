@@ -45,13 +45,16 @@ export default function StatusMenu({
   const [open, setOpen] = useState(false);
   const position = useAnchoredPosition(triggerRef, open);
 
+  // The menu is only on the page once its position is measured, after `open`.
+  const shown = position !== null;
+
   // Start on the current status, so Enter keeps it and arrows move from it.
   useEffect(() => {
-    if (open)
+    if (shown)
       itemRefs.current[
         (MENU_STATUSES as readonly ShownStatus[]).indexOf(status)
       ]?.focus();
-  }, [open, status]);
+  }, [shown, status]);
 
   // A press anywhere else closes the menu.
   useEffect(() => {
