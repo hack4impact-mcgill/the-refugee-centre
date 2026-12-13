@@ -20,6 +20,7 @@ import {
 import Field, { fieldClassName } from "@/components/field";
 import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
+import PositionCombobox from "@/components/position-combobox";
 import { toast } from "@/components/toast";
 import { Language, ShiftLocation } from "@/generated/prisma/enums";
 import { volunteerCount, type VolunteerOption } from "@/lib/assignments";
@@ -38,7 +39,6 @@ import {
   type ShiftDraft,
 } from "@/lib/shifts";
 import { appearFrom, layoutBox, usePopupMotion } from "./popup-motion";
-import PositionCombobox from "./position-combobox";
 import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
 import ShiftSummary from "./shift-summary";
@@ -140,16 +140,27 @@ export default function ShiftPopup({
     visibility: "hidden",
   });
 
-  const [tab, setTab] = useState<Tab>("info");
+  const [tab, setTab] = useState<Tab>(draft.openRow ? "volunteers" : "info");
+  // Clicked in the summary or the "Send emails" dialog (a volunteer's id, or
+  // EMPTY_ROW): their row is brought into view on the Volunteers tab. Cleared
+  // on switching tab, so coming back doesn't do it again.
+  const [highlightedRow, setHighlightedRow] = useState<string | null>(
+    draft.openRow ?? null,
+  );
   // For a shift in a series, saving or deleting first asks which shifts of
   // the series it applies to.
   const [confirming, setConfirming] = useState<"save" | "delete" | null>(null);
 
   // A saved shift opens as a read-only summary until Edit is clicked. A new
-  // one, or one just dragged or resized (it has unsaved changes), opens
-  // straight into the form.
-  const [editRequested, setEditRequested] = useState(draft.isNew);
+  // one, one just dragged or resized (it has unsaved changes), or one opened
+  // at a volunteer's row, opens straight into the form.
+  const [editRequested, setEditRequested] = useState(
+    draft.isNew || draft.openRow !== undefined,
+  );
   const editing = editRequested || draft.revert !== null;
+  const summarizing = !editing && !confirming;
+  // Which side of the shift the popup is on, and where the shift was then
+  const placed = useRef<{ start: Date; end: Date; flipped: boolean }>(null);
 
   // Wrap view changes in `resizing` to animate them
   const resizing = usePopupMotion(popupRef, (popup) =>
@@ -226,9 +237,15 @@ export default function ShiftPopup({
       const height = popup.offsetHeight;
 
       // Prefer the right of the shift, flip to the left when it doesn't fit.
-      let left = anchor.right + POPUP_GAP;
-      const flipped = left + width > window.innerWidth - POPUP_GAP;
-      if (flipped) left = anchor.left - width - POPUP_GAP;
+      // Stay on that side until the shift moves: the form can be narrower
+      // than the summary, and would otherwise jump across when it fits.
+      const right = anchor.right + POPUP_GAP;
+      const flipped =
+        placed.current?.start === start && placed.current.end === end
+          ? placed.current.flipped
+          : right + width > window.innerWidth - POPUP_GAP;
+      placed.current = { start, end, flipped };
+      const left = flipped ? anchor.left - width - POPUP_GAP : right;
 
       const anchorMiddle = anchor.top + anchor.height / 2;
       const top = clampToViewport(
@@ -304,7 +321,12 @@ export default function ShiftPopup({
         draft.isNew ? "New shift" : editing ? "Edit shift" : "Shift details"
       }
       style={position}
-      className="shift-popup-enter fixed z-50 flex max-h-[calc(100vh-2rem)] w-100 flex-col"
+      className={`shift-popup-enter fixed z-50 flex max-h-[calc(100vh-2rem)] flex-col ${
+        summarizing
+          ? // As wide as the title needs, within limits (and the screen)
+            "w-max max-w-[min(31.5rem,calc(100vw-1rem))] min-w-[min(25rem,calc(100vw-1rem))]"
+          : "w-100 max-w-[calc(100vw-1rem)]"
+      }`}
     >
       {confirming ? (
         <div className={cardClassName}>
@@ -324,7 +346,7 @@ export default function ShiftPopup({
             onCancel={() => resizing(() => setConfirming(null))}
           />
         </div>
-      ) : !editing ? (
+      ) : summarizing ? (
         <div className={cardClassName}>
           <ShiftSummary
             draft={draft}
@@ -332,6 +354,13 @@ export default function ShiftPopup({
             deleting={pending === "delete"}
             editButtonRef={editButtonRef}
             onEdit={() => resizing(() => setEditRequested(true))}
+            onOpenVolunteers={(row) =>
+              resizing(() => {
+                setTab("volunteers");
+                setHighlightedRow(row);
+                setEditRequested(true);
+              })
+            }
             onDelete={remove}
             onDuplicate={onDuplicate}
             onClose={onDiscard}
@@ -351,7 +380,11 @@ export default function ShiftPopup({
                   aria-selected={isActive}
                   aria-controls={`shift-panel-${option.id}`}
                   onClick={() => {
-                    if (!isActive) resizing(() => setTab(option.id));
+                    if (isActive) return;
+                    resizing(() => {
+                      setTab(option.id);
+                      setHighlightedRow(null);
+                    });
                   }}
                   className={`-mb-px cursor-pointer rounded-t-lg border border-sandstone-400 px-2.5 py-1.5 text-body2 font-bold transition-colors not-first:-ml-px ${
                     isActive
@@ -581,6 +614,7 @@ export default function ShiftPopup({
                   draft={draft}
                   volunteers={volunteers}
                   state={assignments}
+                  highlightedRow={highlightedRow}
                 />
               </div>
             )}

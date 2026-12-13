@@ -2,12 +2,12 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { BsChevronDown } from "react-icons/bs";
+import { useAnchoredPosition } from "@/components/use-anchored-position";
 import {
   MENU_STATUSES,
   STATUS_STYLES,
   type ShownStatus,
 } from "@/lib/assignments";
-import { useAnchoredPosition } from "./use-anchored-position";
 
 const pillClassName =
   "shrink-0 rounded border px-1 py-0.5 text-[11px] leading-none tracking-[0.53px] uppercase";
@@ -19,7 +19,7 @@ const pillClassName =
  * offer email moves a volunteer on from Assigned.
  *
  * Escape closes the menu only. Like any handled key, it's marked with
- * `preventDefault()`, which the popup checks before treating Escape as
+ * `preventDefault()`, which the shift popup checks before treating Escape as
  * "discard the shift".
  */
 export default function StatusMenu({
@@ -45,13 +45,16 @@ export default function StatusMenu({
   const [open, setOpen] = useState(false);
   const position = useAnchoredPosition(triggerRef, open);
 
+  // The menu is only on the page once its position is measured, after `open`.
+  const shown = position !== null;
+
   // Start on the current status, so Enter keeps it and arrows move from it.
   useEffect(() => {
-    if (open)
+    if (shown)
       itemRefs.current[
         (MENU_STATUSES as readonly ShownStatus[]).indexOf(status)
       ]?.focus();
-  }, [open, status]);
+  }, [shown, status]);
 
   // A press anywhere else closes the menu.
   useEffect(() => {

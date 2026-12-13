@@ -57,28 +57,40 @@ function copyOf(popup: HTMLElement) {
 
 type PopupCopy = ReturnType<typeof copyOf>;
 
-/** Top and height as laid out, ignoring running animations */
+/** Position and size as laid out, ignoring running animations */
 export function layoutBox(popup: HTMLElement) {
+  const { top, left } = getComputedStyle(popup);
   return {
-    top: parseFloat(getComputedStyle(popup).top),
+    top: parseFloat(top),
+    left: parseFloat(left),
+    width: popup.offsetWidth,
     height: popup.offsetHeight,
   };
 }
 
+type Box = ReturnType<typeof layoutBox>;
+
 const MORPH_MS = 220;
 
-const clipBottom = (cut: number) => `inset(0 0 ${cut}px 0 round 8px)`;
+const UNCLIPPED = "inset(0 0 0 0 round 8px)";
+
+/** Clips a view laid out as `view` to the sides and height of `frame` */
+function clipTo(frame: Box, view: Box) {
+  const right = view.left + view.width - (frame.left + frame.width);
+  const bottom = view.height - frame.height;
+  const left = frame.left - view.left;
+  const cuts = [right, bottom, left].map((cut) => `${Math.max(0, cut)}px`);
+  return `inset(0 ${cuts.join(" ")} round 8px)`;
+}
 
 /**
  * Moves and resizes the popup's frame from `before` to now while the old view
- * (a copy) and the new one cross-fade. Growing: the popup is unclipped under
- * the fading copy. Shrinking: the copy is clipped down under the fading-in
- * popup. Returns a function that ends it.
+ * (a copy) and the new one cross-fade. Growing taller: the popup is unclipped
+ * under the fading copy. Shrinking: the copy is clipped down under the
+ * fading-in popup. Neither slides sideways if the width changes: the frame's
+ * sides open or close over them. Returns a function that ends it.
  */
-function morph(
-  popup: HTMLElement,
-  before: { top: number; height: number; copy: PopupCopy },
-) {
+function morph(popup: HTMLElement, before: Box & { copy: PopupCopy }) {
   const after = layoutBox(popup);
   const motion = { duration: MORPH_MS, easing: SETTLE_EASING };
   const fade = { duration: MORPH_MS * 0.6, easing: "ease-out" };
@@ -92,11 +104,15 @@ function morph(
         [
           {
             translate: `0 ${before.top - after.top}px`,
-            clipPath: clipBottom(after.height - before.height),
+            clipPath: clipTo(before, after),
           },
-          { translate: "0 0", clipPath: clipBottom(0) },
+          { translate: "0 0", clipPath: UNCLIPPED },
         ],
         motion,
+      ),
+      ghost.animate(
+        [{ clipPath: UNCLIPPED }, { clipPath: clipTo(after, before) }],
+        { ...motion, fill: "forwards" },
       ),
       ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
         ...fade,
@@ -107,16 +123,22 @@ function morph(
     before.copy.show((ghost) => popup.before(ghost));
     animations = [
       popup.animate(
-        [{ translate: `0 ${before.top - after.top}px` }, { translate: "0 0" }],
+        [
+          {
+            translate: `0 ${before.top - after.top}px`,
+            clipPath: clipTo(before, after),
+          },
+          { translate: "0 0", clipPath: UNCLIPPED },
+        ],
         motion,
       ),
       popup.animate([{ opacity: 0 }, { opacity: 1 }], fade),
       ghost.animate(
         [
-          { translate: "0 0", clipPath: clipBottom(0) },
+          { translate: "0 0", clipPath: UNCLIPPED },
           {
             translate: `0 ${after.top - before.top}px`,
-            clipPath: clipBottom(before.height - after.height),
+            clipPath: clipTo(after, before),
           },
         ],
         { ...motion, fill: "forwards" },

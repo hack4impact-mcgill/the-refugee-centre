@@ -19,13 +19,14 @@ type Item =
   | { kind: "create"; name: string };
 
 /**
- * The shift popup's title: picks the shift's position, filtering the list as
- * you type, or creates a new one with the typed name. Creating one revalidates
- * the page, which passes the new position down in `positions`.
+ * A title-sized field (the shift popup's title) that picks a position,
+ * filtering the list as you type, or creates a new one with the typed name.
+ * Creating one revalidates the page, which passes the new position down in
+ * `positions`.
  *
  * Escape while the list is open only closes the list. Like any handled key,
- * it's marked with `preventDefault()`, which the popup checks before treating
- * Escape as "discard the shift".
+ * it's marked with `preventDefault()`, which the shift popup checks before
+ * treating Escape as "discard the shift".
  */
 export default function PositionCombobox({
   positions,

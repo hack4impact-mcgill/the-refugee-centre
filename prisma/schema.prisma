@@ -14,7 +14,7 @@ model Volunteer {
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   name      String
   phone     String?
-  email     String?    @unique
+  email     String     @unique
   languages Language[] @default([])
   notes     String?
 
@@ -189,4 +189,16 @@ model VolunteerAvailability {
 
   @@id([volunteerId, day, startMinute])
   @@map("volunteer_availability")
+}
+
+/// An email's wording as an admin last saved it, shared by all of them. With
+/// no row, the default in the code is used.
+model EmailTemplate {
+  /// Which email it's for, e.g. "shift_offer"
+  key       String   @id
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  subject   String
+  body      String
+
+  @@map("email_templates")
 }

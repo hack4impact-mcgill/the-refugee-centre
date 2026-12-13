@@ -6,6 +6,7 @@ import {
   useCalendarController,
   type DateSelectInfo,
   type DatesSetInfo,
+  type EventApi,
   type EventClickInfo,
   type EventDisplayInfo,
   type EventDropInfo,
@@ -34,7 +35,6 @@ import {
   shiftEventClass,
   summarizeShift,
   titleOf,
-  type ShiftDetails,
   type ShiftDraft,
   type ShiftEvent,
   type ShiftFocus,
@@ -50,6 +50,13 @@ import type { VolunteerOption } from "@/lib/assignments";
 import ShiftConfirmation from "./shift-confirmation";
 import ShiftPopup from "./shift-popup";
 import { trackShiftOutline, untrackShiftOutline } from "./shift-outline";
+import {
+  createStickyDrag,
+  DAY_CELL_CLASS,
+  DAY_LANE_CLASS,
+  SHIFT_CLASS,
+  spansDays,
+} from "./sticky-drag";
 
 import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
@@ -91,17 +98,19 @@ const LANDING_MS = 500;
 /**
  * Dragging, or pressing and holding, makes a shift of exactly the time selected.
  * A click only selects one 15-minute step, so it makes a one-hour shift instead,
- * starting earlier if it would run past closing time.
+ * starting earlier if it would run past closing time. A shift is never longer
+ * than its day.
  */
 function newShiftTimes(
   { start, end, allDay }: DateSelectInfo,
   clicked: boolean,
 ) {
+  const closing = new Date(start);
+  closing.setHours(allDay ? 24 : CLOSING_HOUR, 0, 0, 0);
+  if (spansDays(start, end)) return { start, end: closing };
   if (!clicked || allDay || end.getTime() - start.getTime() >= HOUR_MS) {
     return { start, end };
   }
-  const closing = new Date(start);
-  closing.setHours(CLOSING_HOUR, 0, 0, 0);
   const newEnd = Math.min(start.getTime() + HOUR_MS, closing.getTime());
   return { start: new Date(newEnd - HOUR_MS), end: new Date(newEnd) };
 }
@@ -134,7 +143,7 @@ function shiftClass(
   const isPreview = info.isMirror && !info.isResizing;
   const isOpen = open !== undefined && info.event.id === open.id;
   return [
-    "shift",
+    SHIFT_CLASS,
     isPreview && "shift-preview",
     !info.isMirror && info.event.id === landingId && "shift-landing",
     isOpen && "shift-open",
@@ -289,6 +298,7 @@ export default function Schedule({
 }) {
   const calendar = useCalendarController();
   const todayButton = calendar.getButtonState().today;
+  const [stickyDrag] = useState(createStickyDrag);
   const [shifts, setShifts] = useState<ShiftEvent[]>([]);
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
   // Whether the open shift's popup shows the form rather than the summary
@@ -316,8 +326,9 @@ export default function Schedule({
     start: Date;
     end: Date;
   } | null>(null);
-  // Bumped after offers are sent, so an open shift popup reloads its statuses
-  const [offersSent, setOffersSent] = useState(0);
+  // Bumped to remount an open shift popup: after offers are sent, so it reloads
+  // its statuses, and when the "Send emails" dialog opens a shift at a row
+  const [popupVersion, setPopupVersion] = useState(0);
   const loadController = useRef<AbortController | null>(null);
   const loadedRange = useRef<DatesSetInfo | null>(null);
   // The shift to open once the first dates load, then null
@@ -423,22 +434,54 @@ export default function Schedule({
     info.view.calendar.unselect();
   }
 
-  /** Opens a saved shift's popup */
+  function handleShiftClick({ event }: EventClickInfo) {
+    // A new shift is already open, and has no saved details to show
+    if (draft?.isNew && draft.id === event.id) return;
+    openShift(event);
+  }
+
+  /**
+   * Opens a shift from the "Send emails" dialog, closing the dialog, as if
+   * `row` (a volunteer's id, or EMPTY_ROW) was clicked in its summary
+   */
+  function openShiftAt(id: string, row: string) {
+    // The popup can still be open if the dialog was opened by keyboard
+    discardDraft();
+    const event = calendar.view?.calendar.getEventById(id);
+    if (!event) {
+      toast.error("Couldn't open the shift", {
+        description: "Refresh the page and try again.",
+      });
+      return;
+    }
+    setSendRange(null);
+    setPopupVersion((version) => version + 1);
+    openShift(event, row);
+  }
+
+  /**
+   * Opens a saved shift's popup, on its summary unless given an `openRow`.
+   * Takes a calendar event, or the same fields of a shift that isn't drawn yet
+   * (see `openFocusedShift`).
+   */
   function openShift(
-    id: string,
-    { start, end, allDay }: { start: Date; end: Date; allDay: boolean },
-    details: ShiftDetails,
+    event: Pick<EventApi, "id" | "start" | "end" | "allDay" | "extendedProps">,
+    openRow?: string,
   ) {
+    const start = event.start ?? new Date();
+    const details = detailsFromEvent(event.extendedProps);
+
     setDraft({
       ...details,
-      id,
+      id: event.id,
       start,
-      end,
-      allDay,
+      end: event.end ?? start,
+      allDay: event.allDay,
       isNew: false,
       revert: null,
       repeat: repeatOf(details.recurrence),
       savedStart: start,
+      openRow,
     });
   }
 
@@ -454,31 +497,25 @@ export default function Schedule({
 
     const event = events.find((shift) => shift.id === id);
     if (!event) return;
-    openShift(
+    // FullCalendar hasn't drawn it yet, so there's no calendar event to pass.
+    openShift({
       id,
-      {
-        start: new Date(event.start),
-        end: new Date(event.end),
-        allDay: event.allDay,
-      },
-      event.extendedProps,
-    );
-  }
-
-  function handleShiftClick(info: EventClickInfo) {
-    const { event } = info;
-    // A new shift is already open, and has no saved details to show
-    if (draft?.isNew && draft.id === event.id) return;
-    const start = event.start ?? new Date();
-    openShift(
-      event.id,
-      { start, end: event.end ?? start, allDay: event.allDay },
-      detailsFromEvent(event.extendedProps),
-    );
+      start: new Date(event.start),
+      end: new Date(event.end),
+      allDay: event.allDay,
+      extendedProps: event.extendedProps,
+    });
   }
 
   function handleShiftChange(info: EventDropInfo | EventResizeDoneInfo) {
-    const { event } = info;
+    const { event, oldEvent } = info;
+    // Pushed against the edge of the calendar it was already at
+    if (
+      event.start?.getTime() === oldEvent.start?.getTime() &&
+      event.end?.getTime() === oldEvent.end?.getTime()
+    ) {
+      return;
+    }
     const start = event.start ?? new Date();
 
     setDraft((current) => {
@@ -786,6 +823,7 @@ export default function Schedule({
               time: event.timeStamp,
             };
             previewShownAt.current = null;
+            stickyDrag.onPress(event);
           }}
         >
           <FullCalendar
@@ -795,6 +833,7 @@ export default function Schedule({
               timeGridPlugin,
               dayGridPlugin,
               interactionPlugin,
+              stickyDrag.plugin,
             ]}
             initialView={focus?.view ?? "timeGridWeek"}
             initialDate={focus?.date}
@@ -803,9 +842,11 @@ export default function Schedule({
             dayHeaderInnerClass={todayLabelClass}
             dayCellTopInnerClass={todayLabelClass}
             // Empty time can be dragged over to create a shift (week, then month)
-            dayLaneClass="cursor-crosshair"
-            dayCellClass="cursor-crosshair"
+            dayLaneClass={`${DAY_LANE_CLASS} cursor-crosshair`}
+            dayCellClass={`${DAY_CELL_CLASS} cursor-crosshair`}
             views={{
+              // All-day shifts could only be resized to more days
+              dayGridMonth: { eventDurationEditable: false },
               timeGridWeek: {
                 titleFormat: {
                   month: "long",
@@ -859,6 +900,15 @@ export default function Schedule({
             }}
             eventWillUnmount={({ el }) => untrackShiftOutline(el)}
             select={handleSelect}
+            // Refuses a resize into another day, by touch (the mouse can't)
+            eventAllow={({ start, end }, shift) =>
+              !spansDays(start, end) ||
+              (shift?.start && shift.end
+                ? spansDays(shift.start, shift.end)
+                : false)
+            }
+            eventDragStart={stickyDrag.onDragStart}
+            eventResizeStart={stickyDrag.onResizeStart}
             eventDragStop={({ event }) => land(event.id)}
             eventClick={handleShiftClick}
             eventDrop={handleShiftChange}
@@ -869,7 +919,7 @@ export default function Schedule({
 
       {draft && (
         <ShiftPopup
-          key={`${draft.id}:${offersSent}`}
+          key={`${draft.id}:${popupVersion}`}
           draft={draft}
           positions={positions}
           volunteers={volunteers}
@@ -895,7 +945,8 @@ export default function Schedule({
         <ShiftConfirmation
           range={sendRange}
           onClose={() => setSendRange(null)}
-          onSent={() => setOffersSent((count) => count + 1)}
+          onSent={() => setPopupVersion((version) => version + 1)}
+          onOpenShift={openShiftAt}
         />
       )}
 

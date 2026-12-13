@@ -9,6 +9,7 @@ import {
   ACCEPTED_HISTORY_LABELS,
   attendedHours,
   historyStatusLabel,
+  needsAttendance,
   NOT_ACCEPTED_HISTORY_LABELS,
   type ShiftHistoryRow,
   type UpcomingShiftRow,
@@ -294,8 +295,10 @@ export async function getVolunteerShiftHistory(
 
 /**
  * Loads everything the History page needs: every shift offer whose shift has
- * started (not ASSIGNED ones, which were never sent), newest shift first, and
- * the position names to filter by. Redirects signed-out users to /login.
+ * started (not ASSIGNED ones, which were never sent), and the position names to
+ * filter by. Accepted shifts whose attendance isn't marked come first, then the
+ * rest; each newest shift first, then by name. Redirects signed-out users to
+ * /login.
  */
 export async function getShiftHistoryTableData(): Promise<{
   rows: ShiftHistoryRow[];
@@ -331,6 +334,12 @@ export async function getShiftHistoryTableData(): Promise<{
   return {
     rows: assignments
       .filter(wasOffered)
+      // Stable, so each group keeps the query's newest-first order.
+      .sort(
+        (a, b) =>
+          Number(needsAttendance(b.status, b.attendance)) -
+          Number(needsAttendance(a.status, a.attendance)),
+      )
       .map(({ id, status, attendance, volunteer, shift }) => ({
         id,
         volunteerId: volunteer.id,

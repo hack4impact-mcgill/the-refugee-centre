@@ -3,6 +3,7 @@ import type { Language, ShiftLocation } from "@/generated/prisma/enums";
 import { defaultEndDate, plainDateOf, type RepeatRule } from "@/lib/recurrence";
 import {
   addressFor,
+  TRC_ADDRESS,
   type SeriesScope,
   type ShiftInput,
   type ShiftRecord,
@@ -54,6 +55,11 @@ export type ShiftDraft = ShiftDetails & {
   repeat: RepeatRule | null;
   /** When the shift starts as saved, before any drag (null for a new shift) */
   savedStart: Date | null;
+  /**
+   * The row of the Volunteers tab (a volunteer's id, or EMPTY_ROW) its popup
+   * opens at, rather than on the summary
+   */
+  openRow?: string;
 };
 
 /** The calendar title of a shift being edited */
@@ -389,6 +395,22 @@ export function allDaySpanDays(start: Date, end: Date) {
   return (
     Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)) || 1
   );
+}
+
+/**
+ * One line each: "The Refugee Centre" then its address at TRC, just the
+ * address for Offsite ("Offsite" if none was given), or "Remote"
+ */
+export function locationLines({
+  location,
+  address,
+}: {
+  location: ShiftLocation;
+  address: string | null;
+}) {
+  if (location === "TRC") return ["The Refugee Centre", TRC_ADDRESS];
+  if (location === "Offsite") return [address?.trim() || "Offsite"];
+  return ["Remote"];
 }
 
 export function formatTimeLine(draft: ShiftDraft) {

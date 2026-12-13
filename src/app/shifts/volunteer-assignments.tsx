@@ -17,6 +17,9 @@ import {
   BsSearch,
 } from "react-icons/bs";
 import { FaMagic } from "react-icons/fa";
+import Avatar from "@/components/avatar";
+import StatusMenu from "@/components/status-menu";
+import { useAnchoredPosition } from "@/components/use-anchored-position";
 import {
   fitCheckFor,
   initialsOf,
@@ -28,9 +31,46 @@ import {
 import { searchByName } from "@/lib/search";
 import type { ShiftDraft } from "@/lib/shifts";
 import EmptyRow, { useEmptyRows } from "./empty-row";
-import StatusMenu from "./status-menu";
-import { useAnchoredPosition } from "./use-anchored-position";
+import { reducedMotion } from "./popup-motion";
 import type { ShiftAssignments } from "./use-shift-assignments";
+
+/** `highlightedRow` for the first empty row, rather than a volunteer's */
+export const EMPTY_ROW = "empty";
+
+/**
+ * Arriving from a volunteer or open spot clicked in the summary or the "Send
+ * emails" dialog: scrolls their row into view, focuses it, and flashes it so
+ * it's easy to spot. Returns a function that ends the flash.
+ */
+function highlight(row: HTMLElement) {
+  // Scrolls just the Volunteers panel: scrollIntoView (or focusing without
+  // preventScroll) would also scroll the page and calendar behind the popup.
+  const panel = row.closest<HTMLElement>('[role="tabpanel"]');
+  if (panel) {
+    const rowBox = row.getBoundingClientRect();
+    const panelBox = panel.getBoundingClientRect();
+    const padding = parseFloat(getComputedStyle(panel).paddingBottom) || 0;
+    const below = rowBox.bottom + padding - panelBox.bottom;
+    if (below > 0) panel.scrollTop += below;
+  }
+  // An empty row is a button itself. In a volunteer's, its first control: the
+  // status menu, or else the select button. No focus ring, as when the
+  // summary focuses its Edit button.
+  const isButton = row.matches("button");
+  const control = isButton ? row : row.querySelector("button");
+  control?.focus({ focusVisible: false, preventScroll: true });
+  if (reducedMotion()) return;
+  // Empty rows are already shaded, so they flash darker
+  const shade = isButton ? 400 : 300;
+  const animation = row.animate(
+    [
+      { backgroundColor: `var(--color-sandstone-${shade})` },
+      { backgroundColor: getComputedStyle(row).backgroundColor },
+    ],
+    { duration: 1200, delay: 150, easing: "ease-in", fill: "backwards" },
+  );
+  return () => animation.cancel();
+}
 
 /** Not yet assigned to the shift, with why they don't fit it, if they don't */
 type Candidate = { volunteer: VolunteerOption; problem: string | null };
@@ -43,6 +83,7 @@ function VolunteerRow({
   onToggle,
   onStatusChange,
   statusDisabled = false,
+  highlighted = false,
 }: {
   name: string;
   languages: string[];
@@ -54,22 +95,24 @@ function VolunteerRow({
   onStatusChange?: (status: ShownStatus) => void;
   /** E.g. while a status change is being saved */
   statusDisabled?: boolean;
+  /** Marks the row to `highlight` when the tab opens */
+  highlighted?: boolean;
 }) {
   return (
     <li
+      data-highlighted={highlighted || undefined}
       className={`flex min-h-9 items-center justify-between gap-3 rounded-lg px-2 py-0.5 transition-colors ${
         isSelected ? "bg-navy-200" : ""
       }`}
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        <span
-          aria-hidden
-          className={`flex size-5.5 shrink-0 items-center justify-center rounded-full border border-sandstone-100 text-[11px] leading-none text-sandstone-900 ${
+        <Avatar
+          className={`text-sandstone-900 ${
             status ? STATUS_STYLES[status].avatar : "bg-sandstone-400"
           }`}
         >
           {initialsOf(name)}
-        </span>
+        </Avatar>
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-body2 text-sandstone-900">{name}</span>
           {languages.length > 0 && (
@@ -117,16 +160,20 @@ export default function VolunteerAssignments({
   draft,
   volunteers,
   state,
+  highlightedRow = null,
 }: {
   draft: ShiftDraft;
   /** Every volunteer, alphabetically */
   volunteers: VolunteerOption[];
   state: ShiftAssignments;
+  /** A volunteer's id or EMPTY_ROW, to `highlight` when the tab opens */
+  highlightedRow?: string | null;
 }) {
   const id = useId();
   const searchId = `${id}-search`;
   const listId = `${id}-list`;
   const optionId = (index: number) => `${id}-option-${index}`;
+  const sectionRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchRowRef = useRef<HTMLDivElement>(null);
 
@@ -188,7 +235,16 @@ export default function VolunteerAssignments({
   }
   const activeMatch = emptyRows > 0 ? matches[activeIndex] : undefined;
 
-  // Keep the highlighted row in view while moving through a long list.
+  // Only when the tab opens (or once its rows have loaded), not if the row is
+  // later removed and comes back
+  useEffect(() => {
+    if (loading) return;
+    const row =
+      sectionRef.current?.querySelector<HTMLElement>("[data-highlighted]");
+    if (row) return highlight(row);
+  }, [loading]);
+
+  // Keep the active option in view while moving through a long list.
   useEffect(() => {
     if (!open) return;
     document
@@ -239,7 +295,11 @@ export default function VolunteerAssignments({
   }
 
   return (
-    <section aria-labelledby={`${id}-label`} className="flex flex-col gap-2">
+    <section
+      ref={sectionRef}
+      aria-labelledby={`${id}-label`}
+      className="flex flex-col gap-2"
+    >
       <div className="flex h-8 items-end justify-between gap-2">
         <span
           id={`${id}-label`}
@@ -400,6 +460,7 @@ export default function VolunteerAssignments({
               key={assignment.volunteerId}
               {...assignment}
               isSelected={selected.has(assignment.volunteerId)}
+              highlighted={assignment.volunteerId === highlightedRow}
               onToggle={() => state.toggle(assignment.volunteerId)}
               onStatusChange={(status) =>
                 state.changeStatus(assignment, status)
@@ -417,11 +478,14 @@ export default function VolunteerAssignments({
               onToggle={() => state.toggle(volunteerId)}
             />
           ))}
-          {emptyRowList.map(({ key, ...motion }) => (
+          {emptyRowList.map(({ key, ...motion }, index) => (
             <EmptyRow key={key} {...motion}>
               <button
                 type="button"
                 aria-label="Add a volunteer"
+                data-highlighted={
+                  (index === 0 && highlightedRow === EMPTY_ROW) || undefined
+                }
                 disabled={disabled}
                 onClick={() => {
                   searchRef.current?.focus();

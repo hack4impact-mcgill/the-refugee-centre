@@ -20,7 +20,7 @@ import {
   shiftHistoryHref,
   type ShiftHistoryGroupId,
 } from "@/lib/shift-history";
-import { formatAvailabilityWindow } from "@/lib/volunteers";
+import { formatAvailabilityWindow, formatPhone } from "@/lib/volunteers";
 import { deleteVolunteers } from "./actions";
 
 /**
@@ -93,7 +93,7 @@ const buildColumns = (
   {
     label: "Phone Number",
     width: "w-[133px]",
-    render: (v) => v.phone,
+    render: (v) => formatPhone(v.phone),
     sortValue: (v) => v.phone,
   },
   {
@@ -211,6 +211,8 @@ export default function VolunteersTable({
     matchesFilters(volunteer, searchQuery, selectedFilters),
   );
 
+  const [isExporting, setIsExporting] = useState(false);
+
   // The selection only ever holds visible rows, so the banner count and the
   // delete never include volunteers the search or filters hide.
   const applySearchAndFilters = (query: string, filters: SelectedFilters) => {
@@ -276,6 +278,47 @@ export default function VolunteersTable({
     });
   };
 
+  const handleExport = async () => {
+    setIsExporting(true);
+
+    try {
+      // exportAll is true if there are no filters, and no selection
+      const exportAll =
+        selectedIds.length === 0 && searchQuery.trim() === "" && !hasFilters;
+
+      const volunteerIds =
+        selectedIds.length > 0
+          ? selectedIds
+          : exportAll
+            ? []
+            : filteredVolunteers.map((volunteer) => volunteer.id);
+
+      const response = await fetch("/api/volunteers/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ volunteerIds, exportAll }),
+      });
+
+      if (!response.ok) throw new Error("Failed to export volunteers");
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "volunteers.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      toast.error("Failed to export volunteers");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const isSingle = selectedIds.length === 1;
 
   return (
@@ -284,8 +327,13 @@ export default function VolunteersTable({
         onSearch={handleSearch}
         actions={
           <>
-            <button type="button" className={toolbarButtonClassName}>
-              Export
+            <button
+              type="button"
+              className={toolbarButtonClassName}
+              onClick={handleExport}
+              disabled={isExporting}
+            >
+              {isExporting ? "Exporting..." : "Export"}
             </button>
             <Link
               href="/volunteers/new"
