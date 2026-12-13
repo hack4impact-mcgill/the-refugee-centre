@@ -49,6 +49,7 @@ import type { VolunteerOption } from "@/lib/assignments";
 import ShiftConfirmation from "./shift-confirmation";
 import ShiftPopup from "./shift-popup";
 import { trackShiftOutline, untrackShiftOutline } from "./shift-outline";
+import { createStickyDrag, DAY_LANE_CLASS } from "./sticky-drag";
 
 import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
@@ -282,6 +283,7 @@ export default function Schedule({
 }) {
   const calendar = useCalendarController();
   const todayButton = calendar.getButtonState().today;
+  const [stickyDrag] = useState(createStickyDrag);
   const [shifts, setShifts] = useState<ShiftEvent[]>([]);
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
   // Whether the open shift's popup shows the form rather than the summary
@@ -458,7 +460,14 @@ export default function Schedule({
   }
 
   function handleShiftChange(info: EventDropInfo | EventResizeDoneInfo) {
-    const { event } = info;
+    const { event, oldEvent } = info;
+    // Pushed against the edge of the calendar it was already at
+    if (
+      event.start?.getTime() === oldEvent.start?.getTime() &&
+      event.end?.getTime() === oldEvent.end?.getTime()
+    ) {
+      return;
+    }
     const start = event.start ?? new Date();
 
     setDraft((current) => {
@@ -775,6 +784,7 @@ export default function Schedule({
               timeGridPlugin,
               dayGridPlugin,
               interactionPlugin,
+              stickyDrag.plugin,
             ]}
             initialView="timeGridWeek"
             headerToolbar={false}
@@ -782,7 +792,7 @@ export default function Schedule({
             dayHeaderInnerClass={todayLabelClass}
             dayCellTopInnerClass={todayLabelClass}
             // Empty time can be dragged over to create a shift (week, then month)
-            dayLaneClass="cursor-crosshair"
+            dayLaneClass={`${DAY_LANE_CLASS} cursor-crosshair`}
             dayCellClass="cursor-crosshair"
             views={{
               timeGridWeek: {
@@ -838,6 +848,7 @@ export default function Schedule({
             }}
             eventWillUnmount={({ el }) => untrackShiftOutline(el)}
             select={handleSelect}
+            eventDragStart={stickyDrag.onDragStart}
             eventDragStop={({ event }) => land(event.id)}
             eventClick={handleShiftClick}
             eventDrop={handleShiftChange}
