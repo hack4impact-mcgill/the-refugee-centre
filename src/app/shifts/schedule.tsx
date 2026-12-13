@@ -49,6 +49,13 @@ import type { VolunteerOption } from "@/lib/assignments";
 import ShiftConfirmation from "./shift-confirmation";
 import ShiftPopup from "./shift-popup";
 import { trackShiftOutline, untrackShiftOutline } from "./shift-outline";
+import {
+  createStickyDrag,
+  DAY_CELL_CLASS,
+  DAY_LANE_CLASS,
+  SHIFT_CLASS,
+  spansDays,
+} from "./sticky-drag";
 
 import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
@@ -90,17 +97,19 @@ const LANDING_MS = 500;
 /**
  * Dragging, or pressing and holding, makes a shift of exactly the time selected.
  * A click only selects one 15-minute step, so it makes a one-hour shift instead,
- * starting earlier if it would run past closing time.
+ * starting earlier if it would run past closing time. A shift is never longer
+ * than its day.
  */
 function newShiftTimes(
   { start, end, allDay }: DateSelectInfo,
   clicked: boolean,
 ) {
+  const closing = new Date(start);
+  closing.setHours(allDay ? 24 : CLOSING_HOUR, 0, 0, 0);
+  if (spansDays(start, end)) return { start, end: closing };
   if (!clicked || allDay || end.getTime() - start.getTime() >= HOUR_MS) {
     return { start, end };
   }
-  const closing = new Date(start);
-  closing.setHours(CLOSING_HOUR, 0, 0, 0);
   const newEnd = Math.min(start.getTime() + HOUR_MS, closing.getTime());
   return { start: new Date(newEnd - HOUR_MS), end: new Date(newEnd) };
 }
@@ -133,7 +142,7 @@ function shiftClass(
   const isPreview = info.isMirror && !info.isResizing;
   const isOpen = open !== undefined && info.event.id === open.id;
   return [
-    "shift",
+    SHIFT_CLASS,
     isPreview && "shift-preview",
     !info.isMirror && info.event.id === landingId && "shift-landing",
     isOpen && "shift-open",
@@ -282,6 +291,7 @@ export default function Schedule({
 }) {
   const calendar = useCalendarController();
   const todayButton = calendar.getButtonState().today;
+  const [stickyDrag] = useState(createStickyDrag);
   const [shifts, setShifts] = useState<ShiftEvent[]>([]);
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
   // Whether the open shift's popup shows the form rather than the summary
@@ -458,7 +468,14 @@ export default function Schedule({
   }
 
   function handleShiftChange(info: EventDropInfo | EventResizeDoneInfo) {
-    const { event } = info;
+    const { event, oldEvent } = info;
+    // Pushed against the edge of the calendar it was already at
+    if (
+      event.start?.getTime() === oldEvent.start?.getTime() &&
+      event.end?.getTime() === oldEvent.end?.getTime()
+    ) {
+      return;
+    }
     const start = event.start ?? new Date();
 
     setDraft((current) => {
@@ -766,6 +783,7 @@ export default function Schedule({
               time: event.timeStamp,
             };
             previewShownAt.current = null;
+            stickyDrag.onPress(event);
           }}
         >
           <FullCalendar
@@ -775,6 +793,7 @@ export default function Schedule({
               timeGridPlugin,
               dayGridPlugin,
               interactionPlugin,
+              stickyDrag.plugin,
             ]}
             initialView="timeGridWeek"
             headerToolbar={false}
@@ -782,9 +801,11 @@ export default function Schedule({
             dayHeaderInnerClass={todayLabelClass}
             dayCellTopInnerClass={todayLabelClass}
             // Empty time can be dragged over to create a shift (week, then month)
-            dayLaneClass="cursor-crosshair"
-            dayCellClass="cursor-crosshair"
+            dayLaneClass={`${DAY_LANE_CLASS} cursor-crosshair`}
+            dayCellClass={`${DAY_CELL_CLASS} cursor-crosshair`}
             views={{
+              // All-day shifts could only be resized to more days
+              dayGridMonth: { eventDurationEditable: false },
               timeGridWeek: {
                 titleFormat: {
                   month: "long",
@@ -838,6 +859,15 @@ export default function Schedule({
             }}
             eventWillUnmount={({ el }) => untrackShiftOutline(el)}
             select={handleSelect}
+            // Refuses a resize into another day, by touch (the mouse can't)
+            eventAllow={({ start, end }, shift) =>
+              !spansDays(start, end) ||
+              (shift?.start && shift.end
+                ? spansDays(shift.start, shift.end)
+                : false)
+            }
+            eventDragStart={stickyDrag.onDragStart}
+            eventResizeStart={stickyDrag.onResizeStart}
             eventDragStop={({ event }) => land(event.id)}
             eventClick={handleShiftClick}
             eventDrop={handleShiftChange}
