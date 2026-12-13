@@ -8,6 +8,7 @@ import { BsPersonFill } from "react-icons/bs";
 import {
   FaBriefcase,
   FaCalendarAlt,
+  FaCalendarCheck,
   FaHistory,
   FaSignOutAlt,
   FaUserCircle,
@@ -19,6 +20,7 @@ const navItems = [
   { href: "/shifts", label: "Calendar", Icon: FaCalendarAlt },
   { href: "/volunteers", label: "Volunteers", Icon: BsPersonFill },
   { href: "/positions", label: "Positions", Icon: FaBriefcase },
+  { href: "/upcoming", label: "Upcoming", Icon: FaCalendarCheck },
   { href: "/history", label: "History", Icon: FaHistory },
   { href: "/admins", label: "Invite admin", Icon: FaUserShield },
 ];

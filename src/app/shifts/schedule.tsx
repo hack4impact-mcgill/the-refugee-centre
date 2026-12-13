@@ -37,6 +37,7 @@ import {
   titleOf,
   type ShiftDraft,
   type ShiftEvent,
+  type ShiftFocus,
 } from "@/lib/shifts";
 import type {
   RecurrenceInput,
@@ -280,7 +281,13 @@ function confirmationText({
 export default function Schedule({
   positions,
   volunteers,
+  focus,
 }: {
+  /**
+   * A shift to open on arrival, e.g. from the Upcoming page. The calendar
+   * starts at its date and opens its popup once its shifts load.
+   */
+  focus: ShiftFocus | null;
   /**
    * Every position, alphabetically. Adding one from the popup revalidates
    * the page, which passes the new list down.
@@ -324,6 +331,8 @@ export default function Schedule({
   const [popupVersion, setPopupVersion] = useState(0);
   const loadController = useRef<AbortController | null>(null);
   const loadedRange = useRef<DatesSetInfo | null>(null);
+  // The shift to open once the first dates load, then null
+  const focusedShiftId = useRef(focus?.shiftId ?? null);
 
   async function loadShifts(info: DatesSetInfo) {
     loadedRange.current = info;
@@ -341,8 +350,10 @@ export default function Schedule({
       });
       if (!response.ok) throw new Error(await response.text());
       const records: ShiftRecord[] = await response.json();
-      setShifts(records.map(eventOf));
+      const events = records.map(eventOf);
+      setShifts(events);
       setError(null);
+      openFocusedShift(events);
     } catch (err) {
       if (controller.signal.aborted) return;
       console.error(err);
@@ -448,8 +459,15 @@ export default function Schedule({
     openShift(event, row);
   }
 
-  /** Opens a saved shift's popup, on its summary unless given an `openRow` */
-  function openShift(event: EventApi, openRow?: string) {
+  /**
+   * Opens a saved shift's popup, on its summary unless given an `openRow`.
+   * Takes a calendar event, or the same fields of a shift that isn't drawn yet
+   * (see `openFocusedShift`).
+   */
+  function openShift(
+    event: Pick<EventApi, "id" | "start" | "end" | "allDay" | "extendedProps">,
+    openRow?: string,
+  ) {
     const start = event.start ?? new Date();
     const details = detailsFromEvent(event.extendedProps);
 
@@ -464,6 +482,28 @@ export default function Schedule({
       repeat: repeatOf(details.recurrence),
       savedStart: start,
       openRow,
+    });
+  }
+
+  /**
+   * On the first load, opens the shift the page was linked to, if it is still
+   * there, and drops it from the URL so reloading doesn't open it again.
+   */
+  function openFocusedShift(events: ShiftEvent[]) {
+    const id = focusedShiftId.current;
+    if (!id) return;
+    focusedShiftId.current = null;
+    window.history.replaceState(null, "", window.location.pathname);
+
+    const event = events.find((shift) => shift.id === id);
+    if (!event) return;
+    // FullCalendar hasn't drawn it yet, so there's no calendar event to pass.
+    openShift({
+      id,
+      start: new Date(event.start),
+      end: new Date(event.end),
+      allDay: event.allDay,
+      extendedProps: event.extendedProps,
     });
   }
 
@@ -795,7 +835,8 @@ export default function Schedule({
               interactionPlugin,
               stickyDrag.plugin,
             ]}
-            initialView="timeGridWeek"
+            initialView={focus?.view ?? "timeGridWeek"}
+            initialDate={focus?.date}
             headerToolbar={false}
             height="100%"
             dayHeaderInnerClass={todayLabelClass}
