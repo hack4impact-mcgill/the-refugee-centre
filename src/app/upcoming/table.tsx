@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import ActiveFilters from "@/components/active-filters";
 import type { ColumnFilter } from "@/components/column-header-menu";
 import DataTable, { type DataTableColumn } from "@/components/data-table";
@@ -112,8 +113,15 @@ export default function UpcomingShiftsTable({
   rows,
   positionNames,
 }: UpcomingShiftsTableProps) {
+  const router = useRouter();
   const [selectedFilters, setSelectedFilters] =
     useState<SelectedFilters>(NO_FILTERS);
+
+  // The browser's Back button shows the page as it was when left, so reload the
+  // counts, which may have changed on the calendar since.
+  useEffect(() => {
+    router.refresh();
+  }, [router]);
 
   const visibleRows = rows.filter((row) =>
     matchesFilters(row, selectedFilters),
