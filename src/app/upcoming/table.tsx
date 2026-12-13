@@ -21,6 +21,16 @@ const FILTER_CHIP_LABELS: Record<FilterField, string> = {
 
 const LOCATIONS: string[] = Object.values(ShiftLocation);
 
+/** The share of the volunteers needed who accepted, from 0 to 1. */
+function acceptedShare({ accepted, volunteersNeeded }: UpcomingShiftRow) {
+  return volunteersNeeded > 0 ? accepted / volunteersNeeded : 1;
+}
+
+/** How many more volunteers have to accept to fill the shift. */
+function openSpots({ accepted, volunteersNeeded }: UpcomingShiftRow) {
+  return Math.max(volunteersNeeded - accepted, 0);
+}
+
 const buildColumns = (
   filterFor: (field: FilterField, options: string[]) => ColumnFilter,
   positionNames: string[],
@@ -54,7 +64,14 @@ const buildColumns = (
     label: "Accepted",
     width: "w-[140px]",
     render: (r) => `${r.accepted} / ${r.volunteersNeeded}`,
-    sortValue: (r) => r.accepted,
+    // As a fraction, so ascending puts the least confirmed shifts first.
+    sortValue: acceptedShare,
+  },
+  {
+    label: "Open spots",
+    width: "w-[140px]",
+    render: openSpots,
+    sortValue: openSpots,
   },
   {
     label: "Awaiting reply",
