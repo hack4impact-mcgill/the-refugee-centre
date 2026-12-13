@@ -26,9 +26,14 @@ function acceptedShare({ accepted, volunteersNeeded }: UpcomingShiftRow) {
   return volunteersNeeded > 0 ? accepted / volunteersNeeded : 1;
 }
 
-/** How many more volunteers have to accept to fill the shift. */
-function openSpots({ accepted, volunteersNeeded }: UpcomingShiftRow) {
-  return Math.max(volunteersNeeded - accepted, 0);
+/** Spots no volunteer holds (Unassigned spots) */
+function openSpots({
+  accepted,
+  awaitingReply,
+  notSent,
+  volunteersNeeded,
+}: UpcomingShiftRow) {
+  return Math.max(volunteersNeeded - accepted - awaitingReply - notSent, 0);
 }
 
 const buildColumns = (
