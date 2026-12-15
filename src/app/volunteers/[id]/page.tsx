@@ -3,13 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { BsPencilSquare } from "react-icons/bs";
-import CountryFlag from "@/components/country-flag";
 import NoShowLimitBadge from "@/components/no-show-limit-badge";
 import { DayOfWeek } from "@/generated/prisma/enums";
-import { phoneCountry } from "@/lib/phone";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
 import { shiftHistoryHref } from "@/lib/shift-history";
-import { formatDayName, formatPhone, formatTimeRange } from "@/lib/volunteers";
+import { formatDayName, formatTimeRange } from "@/lib/volunteers";
 import { getVolunteerProfile } from "@/lib/volunteers.server";
 
 export const metadata: Metadata = {
