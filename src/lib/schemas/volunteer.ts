@@ -113,7 +113,7 @@ export type VolunteerRecord = {
   id: string;
   createdAt: Date;
   name: string;
-  email: string;
+  email: string | null;
   phone: string | null;
   status: string | null;
   gender: string | null;

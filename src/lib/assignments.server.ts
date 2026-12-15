@@ -246,7 +246,11 @@ export async function getUnsentOffers({
       position: shift.position.name,
       location: shift.location,
       address: shift.address,
-      volunteers: shift.assignments.map(({ volunteer }) => volunteer),
+      volunteers: shift.assignments.flatMap(({ volunteer }) =>
+        volunteer.email === null
+          ? []
+          : [{ ...volunteer, email: volunteer.email }],
+      ),
       openSpots: Math.max(0, shift.volunteersNeeded - shift._count.assignments),
     }))
     .filter(({ volunteers, openSpots }) => volunteers.length || openSpots);
