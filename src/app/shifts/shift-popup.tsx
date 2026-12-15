@@ -6,18 +6,21 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
+import { flushSync } from "react-dom";
+import Image from "next/image";
 import {
   BsArrowRepeat,
   BsCalendarEvent,
   BsClock,
   BsGeoAlt,
-  BsTrash,
 } from "react-icons/bs";
-import { SiGooglemeet } from "react-icons/si";
 import Field, { fieldClassName } from "@/components/field";
 import MultiSelect from "@/components/multi-select";
 import NumberStepper from "@/components/number-stepper";
+import PositionCombobox from "@/components/position-combobox";
 import { toast } from "@/components/toast";
 import { Language, ShiftLocation } from "@/generated/prisma/enums";
 import { volunteerCount, type VolunteerOption } from "@/lib/assignments";
@@ -35,9 +38,10 @@ import {
   shiftEventClass,
   type ShiftDraft,
 } from "@/lib/shifts";
-import PositionCombobox from "./position-combobox";
+import { appearFrom, layoutBox, usePopupMotion } from "./popup-motion";
 import RepeatPicker from "./repeat-picker";
 import SeriesScopeChoice from "./series-scope-choice";
+import ShiftSummary from "./shift-summary";
 import { useShiftAssignments } from "./use-shift-assignments";
 import VolunteerAssignments from "./volunteer-assignments";
 
@@ -56,6 +60,22 @@ function clampToViewport(value: number, max: number) {
     Math.max(POPUP_GAP, value),
     Math.max(POPUP_GAP, max - POPUP_GAP),
   );
+}
+
+/**
+ * Growing or shrinking keeps the popup where it is, so the button just
+ * clicked stays under the pointer, and only moves it up as far as it needs to
+ * stay on screen.
+ */
+function keepOnScreen(
+  popup: HTMLElement,
+  setPosition: Dispatch<SetStateAction<CSSProperties>>,
+) {
+  const { top, height } = layoutBox(popup);
+  const fitted = clampToViewport(top, window.innerHeight - height);
+  if (fitted !== top) {
+    setPosition((current) => ({ ...current, top: fitted }));
+  }
 }
 
 const TABS = [
@@ -81,7 +101,12 @@ type ShiftPopupProps = {
   /** `scope` is which shifts of its series the edit applies to */
   onSave: (scope: SeriesScope) => void;
   onDelete: (scope: SeriesScope) => void;
+  /** Closes the popup, throwing away any unsaved changes */
   onDiscard: () => void;
+  /** Opens an unsaved copy of the shift on the next day, to edit and create */
+  onDuplicate: () => void;
+  /** Whenever the popup switches between the summary and the form */
+  onEditingChange: (editing: boolean) => void;
   /**
    * While true (e.g. a confirmation dialog is open over the popup), Escape and
    * outside clicks don't discard the draft, so they reach the dialog instead.
@@ -99,11 +124,14 @@ export default function ShiftPopup({
   onSave,
   onDelete,
   onDiscard,
+  onDuplicate,
+  onEditingChange,
   suspended = false,
 }: ShiftPopupProps) {
   const popupRef = useRef<HTMLDivElement>(null);
   // The position picker, which is also the popup's title
   const titleRef = useRef<HTMLInputElement>(null);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
   // Hidden for the first paint: the popup has to be measured before it can be
   // placed next to the shift without running off screen.
   const [position, setPosition] = useState<CSSProperties>({
@@ -112,12 +140,40 @@ export default function ShiftPopup({
     visibility: "hidden",
   });
 
-  const [tab, setTab] = useState<Tab>("info");
+  const [tab, setTab] = useState<Tab>(draft.openRow ? "volunteers" : "info");
+  // Clicked in the summary or the "Send emails" dialog (a volunteer's id, or
+  // EMPTY_ROW): their row is brought into view on the Volunteers tab. Cleared
+  // on switching tab, so coming back doesn't do it again.
+  const [highlightedRow, setHighlightedRow] = useState<string | null>(
+    draft.openRow ?? null,
+  );
   // For a shift in a series, saving or deleting first asks which shifts of
   // the series it applies to.
   const [confirming, setConfirming] = useState<"save" | "delete" | null>(null);
 
-  const { id, start, end } = draft;
+  // A saved shift opens as a read-only summary until Edit is clicked. A new
+  // one, one just dragged or resized (it has unsaved changes), or one opened
+  // at a volunteer's row, opens straight into the form.
+  const [editRequested, setEditRequested] = useState(
+    draft.isNew || draft.openRow !== undefined,
+  );
+  const editing = editRequested || draft.revert !== null;
+  const summarizing = !editing && !confirming;
+  // Which side of the shift the popup is on, and where the shift was then
+  const placed = useRef<{ start: Date; end: Date; flipped: boolean }>(null);
+
+  // Wrap view changes in `resizing` to animate them
+  const resizing = usePopupMotion(popupRef, (popup) =>
+    keepOnScreen(popup, setPosition),
+  );
+
+  // The shift on the calendar only gets its moving outline while editing.
+  // Before paint, so a shift opened on its summary never flashes it.
+  useLayoutEffect(() => {
+    onEditingChange(editing);
+  }, [editing, onEditingChange]);
+
+  const { id, start, end, isNew } = draft;
   const inSeries = !draft.isNew && draft.recurrence !== null;
 
   const assignments = useShiftAssignments({
@@ -131,6 +187,7 @@ export default function ShiftPopup({
   const assigning =
     tab === "volunteers" && assignments.selectedPlaced.length > 0;
 
+  // The rows animate themselves (empty-row.tsx)
   function changeVolunteersNeeded(volunteersNeeded: number) {
     assignments.fitTo(volunteersNeeded);
     onChange({ volunteersNeeded });
@@ -148,12 +205,12 @@ export default function ShiftPopup({
   }
 
   function save() {
-    if (inSeries) setConfirming("save");
+    if (inSeries) resizing(() => setConfirming("save"));
     else onSave("this");
   }
 
   function remove() {
-    if (inSeries) setConfirming("delete");
+    if (inSeries) resizing(() => setConfirming("delete"));
     else onDelete("this");
   }
 
@@ -175,49 +232,59 @@ export default function ShiftPopup({
           ?.getBoundingClientRect() ??
         new DOMRect(window.innerWidth / 2, window.innerHeight / 2);
 
-      const { width, height } = popup.getBoundingClientRect();
+      // Layout size, unaffected by the appearing animation
+      const width = popup.offsetWidth;
+      const height = popup.offsetHeight;
 
       // Prefer the right of the shift, flip to the left when it doesn't fit.
-      let left = anchor.right + POPUP_GAP;
-      if (left + width > window.innerWidth - POPUP_GAP) {
-        left = anchor.left - width - POPUP_GAP;
-      }
+      // Stay on that side until the shift moves: the form can be narrower
+      // than the summary, and would otherwise jump across when it fits.
+      const right = anchor.right + POPUP_GAP;
+      const flipped =
+        placed.current?.start === start && placed.current.end === end
+          ? placed.current.flipped
+          : right + width > window.innerWidth - POPUP_GAP;
+      placed.current = { start, end, flipped };
+      const left = flipped ? anchor.left - width - POPUP_GAP : right;
+
+      const anchorMiddle = anchor.top + anchor.height / 2;
+      const top = clampToViewport(
+        anchorMiddle - height / 2,
+        window.innerHeight - height,
+      );
 
       setPosition({
         left: clampToViewport(left, window.innerWidth - width),
-        top: clampToViewport(
-          anchor.top + anchor.height / 2 - height / 2,
-          window.innerHeight - height,
-        ),
+        top,
+        ...appearFrom(flipped ? "right" : "left", anchorMiddle - top),
       });
     }
 
     place(popup);
 
-    // Growing or shrinking otherwise (rows of volunteers added) keeps the
-    // popup where it is, so the button just clicked stays under the pointer,
-    // and only moves it up as far as it needs to stay on screen.
-    function keepOnScreen(popup: HTMLDivElement) {
-      const { top, height } = popup.getBoundingClientRect();
-      const fitted = clampToViewport(top, window.innerHeight - height);
-      if (fitted !== top) {
-        setPosition((current) => ({ ...current, top: fitted }));
-      }
-    }
-    const observer = new ResizeObserver(() => keepOnScreen(popup));
+    // Other resizes (rows added); before paint, so it never lags a frame
+    const observer = new ResizeObserver(() =>
+      flushSync(() => keepOnScreen(popup, setPosition)),
+    );
     observer.observe(popup);
     return () => observer.disconnect();
-  }, [id, start, end, tab, confirming]);
+  }, [id, start, end, tab, confirming, editing]);
 
   // FullCalendar's drag cleanup blurs the page right after the drop, so wait a
   // frame before taking focus, otherwise the title field loses it again.
-  // No dependencies: schedule.tsx remounts the popup (key={id}) for each shift.
+  // schedule.tsx remounts the popup for each shift, so this only reruns when
+  // switching from the summary to the form.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => titleRef.current?.focus());
+    const frame = requestAnimationFrame(() => {
+      if (editing) titleRef.current?.focus();
+      // No focus ring, which the browser would show only sometimes
+      else editButtonRef.current?.focus({ focusVisible: false });
+    });
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [editing]);
 
-  // Escape or a click anywhere else discards the draft, like Google Calendar.
+  // Escape or a click anywhere else closes the popup (discarding any edits),
+  // like Google Calendar.
   useEffect(() => {
     if (suspended) return;
     function handleKeyDown(event: KeyboardEvent) {
@@ -226,7 +293,12 @@ export default function ShiftPopup({
       if (event.key === "Escape") onDiscard();
     }
     function handlePointerDown(event: PointerEvent) {
-      if (!popupRef.current?.contains(event.target as Node)) onDiscard();
+      const target = event.target as Element;
+      if (popupRef.current?.contains(target)) return;
+      // A new shift can be moved and resized on the calendar before it's
+      // created, so pressing on it isn't a click outside.
+      if (isNew && target.closest(`.${shiftEventClass(id)}`)) return;
+      onDiscard();
     }
 
     document.addEventListener("keydown", handleKeyDown);
@@ -235,7 +307,7 @@ export default function ShiftPopup({
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("pointerdown", handlePointerDown);
     };
-  }, [onDiscard, suspended]);
+  }, [onDiscard, suspended, isNew, id]);
 
   const cardClassName =
     "flex min-h-0 flex-col rounded-lg border border-sandstone-400 bg-white shadow-[-4px_4px_10px_0_rgba(0,0,0,0.05)]";
@@ -245,9 +317,16 @@ export default function ShiftPopup({
       ref={popupRef}
       role="dialog"
       aria-modal="false"
-      aria-label={draft.isNew ? "New shift" : "Edit shift"}
+      aria-label={
+        draft.isNew ? "New shift" : editing ? "Edit shift" : "Shift details"
+      }
       style={position}
-      className="fixed z-50 flex max-h-[calc(100vh-2rem)] w-100 flex-col"
+      className={`shift-popup-enter fixed z-50 flex max-h-[calc(100vh-2rem)] flex-col ${
+        summarizing
+          ? // As wide as the title needs, within limits (and the screen)
+            "w-max max-w-[min(31.5rem,calc(100vw-1rem))] min-w-[min(25rem,calc(100vw-1rem))]"
+          : "w-100 max-w-[calc(100vw-1rem)]"
+      }`}
     >
       {confirming ? (
         <div className={cardClassName}>
@@ -264,7 +343,27 @@ export default function ShiftPopup({
               : { allowed: ALL_SCOPES, note: null })}
             pending={pending !== null}
             onConfirm={confirming === "save" ? onSave : onDelete}
-            onCancel={() => setConfirming(null)}
+            onCancel={() => resizing(() => setConfirming(null))}
+          />
+        </div>
+      ) : summarizing ? (
+        <div className={cardClassName}>
+          <ShiftSummary
+            draft={draft}
+            assignments={assignments}
+            deleting={pending === "delete"}
+            editButtonRef={editButtonRef}
+            onEdit={() => resizing(() => setEditRequested(true))}
+            onOpenVolunteers={(row) =>
+              resizing(() => {
+                setTab("volunteers");
+                setHighlightedRow(row);
+                setEditRequested(true);
+              })
+            }
+            onDelete={remove}
+            onDuplicate={onDuplicate}
+            onClose={onDiscard}
           />
         </div>
       ) : (
@@ -280,7 +379,13 @@ export default function ShiftPopup({
                   role="tab"
                   aria-selected={isActive}
                   aria-controls={`shift-panel-${option.id}`}
-                  onClick={() => setTab(option.id)}
+                  onClick={() => {
+                    if (isActive) return;
+                    resizing(() => {
+                      setTab(option.id);
+                      setHighlightedRow(null);
+                    });
+                  }}
                   className={`-mb-px cursor-pointer rounded-t-lg border border-sandstone-400 px-2.5 py-1.5 text-body2 font-bold transition-colors not-first:-ml-px ${
                     isActive
                       ? "relative z-10 border-b-white bg-white text-navy-900"
@@ -383,9 +488,12 @@ export default function ShiftPopup({
                       type="button"
                       className={`${fieldClassName} cursor-pointer justify-start! text-left text-body1 text-navy-900 transition-colors hover:bg-sandstone-200`}
                     >
-                      <SiGooglemeet
-                        aria-hidden
-                        className="size-4 shrink-0 text-sandstone-600"
+                      <Image
+                        src="/google-meet.svg"
+                        alt=""
+                        width={88}
+                        height={72}
+                        className="h-auto w-4 shrink-0"
                       />
                       Add Google Meet video conferencing
                     </button>
@@ -506,6 +614,7 @@ export default function ShiftPopup({
                   draft={draft}
                   volunteers={volunteers}
                   state={assignments}
+                  highlightedRow={highlightedRow}
                 />
               </div>
             )}
@@ -549,20 +658,6 @@ export default function ShiftPopup({
               >
                 Cancel
               </button>
-              {!draft.isNew && (
-                <button
-                  type="button"
-                  onClick={remove}
-                  disabled={pending !== null}
-                  aria-label={
-                    pending === "delete" ? "Deleting shift" : "Delete shift"
-                  }
-                  title="Delete shift"
-                  className="flex h-9.5 cursor-pointer items-center rounded-lg px-2.5 text-red-700 transition-colors hover:bg-red-100 disabled:cursor-wait disabled:opacity-70"
-                >
-                  <BsTrash aria-hidden className="size-5" />
-                </button>
-              )}
             </div>
           </form>
         </>

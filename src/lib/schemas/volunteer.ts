@@ -1,6 +1,8 @@
+import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { z } from "zod";
 import { DayOfWeek, Language } from "@/generated/prisma/enums";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
+import { addMissingPlus, DEFAULT_PHONE_COUNTRY } from "@/lib/phone";
 
 const MINUTES_PER_DAY = 24 * 60;
 
@@ -20,50 +22,36 @@ const optionalBoolean = z
   });
 
 /**
- * Accepts a phone number in any common format and stores it as
- * `+1 (514) 555-0101`. Numbers with a country code other than +1 are kept as
- * `+` followed by their digits, since their grouping differs by country.
+ * Accepts a phone number in any common format and stores it in E.164, e.g.
+ * `+15145550101`; `formatPhone` turns it back into something readable. Numbers
+ * without a country code are read as North American, unless they only make
+ * sense with one (see `addMissingPlus`). Extensions are rejected, since E.164
+ * has no room for them.
  */
 const phoneSchema = z
   .string()
   .trim()
   .transform((value, ctx) => {
     if (!value) return null;
-    const phone = formatPhone(value);
+    const phone = toE164(value);
     if (!phone) {
       ctx.addIssue({
         code: "custom",
-        message: "Enter a 10-digit phone number, e.g. +1 (514) 555-0101.",
+        message:
+          "Enter a valid phone number, e.g. (514) 555-0101, with the country code if it's not Canadian.",
       });
       return z.NEVER;
     }
     return phone;
   });
 
-function formatPhone(value: string): string | null {
+function toE164(value: string): string | null {
   if (/[^\d\s()+.\-]/.test(value)) return null;
-  const digits = value.replace(/\D/g, "");
-  const international = value.startsWith("+") || value.startsWith("00");
-  const local = digits.startsWith("00") ? digits.slice(2) : digits;
-
-  const nanp =
-    local.length === 10 && !international
-      ? local
-      : local.length === 11 && local.startsWith("1")
-        ? local.slice(1)
-        : null;
-  if (nanp) {
-    return `+1 (${nanp.slice(0, 3)}) ${nanp.slice(3, 6)}-${nanp.slice(6)}`;
-  }
-  if (
-    international &&
-    !local.startsWith("1") &&
-    local.length >= 8 &&
-    local.length <= 15
-  ) {
-    return `+${local}`;
-  }
-  return null;
+  const phone = parsePhoneNumberFromString(
+    addMissingPlus(value),
+    DEFAULT_PHONE_COUNTRY,
+  );
+  return phone?.isValid() && !phone.ext ? phone.number : null;
 }
 
 const availabilityWindowSchema = z
@@ -85,8 +73,8 @@ export const volunteerInputSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .pipe(z.union([z.literal(""), z.email("Enter a valid email address.")]))
-    .transform((email) => email || null),
+    .min(1, "Enter the volunteer's email address.")
+    .pipe(z.email("Enter a valid email address.")),
   phone: phoneSchema,
   status: z.string().trim().transform((value) => value || null),
   languages: z
@@ -116,7 +104,7 @@ export type VolunteerRecord = {
   id: string;
   createdAt: Date;
   name: string;
-  email: string | null;
+  email: string;
   phone: string | null;
   status: string | null;
   gender: string | null;

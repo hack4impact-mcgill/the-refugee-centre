@@ -1,4 +1,8 @@
-import type { AssignmentStatus, Language } from "@/generated/prisma/enums";
+import type {
+  AssignmentStatus,
+  Language,
+  ShiftLocation,
+} from "@/generated/prisma/enums";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
 import { isCovered } from "@/lib/ranking/filters";
 import { shiftTimeRanges } from "@/lib/ranking/time";
@@ -57,6 +61,32 @@ export type AssignmentsResult = {
    */
   volunteersNeeded: number;
 };
+
+/**
+ * A shift with volunteers whose offer email isn't sent yet (ASSIGNED), open
+ * spots, or both, as GET /api/offers lists them
+ */
+export type UnsentShift = {
+  id: string;
+  /** ISO dates */
+  start: string;
+  end: string;
+  allDay: boolean;
+  position: string;
+  location: ShiftLocation;
+  address: string | null;
+  volunteers: { id: string; name: string; email: string }[];
+  /** Spots no volunteer holds (see `ACTIVE_STATUSES`) */
+  openSpots: number;
+};
+
+/**
+ * Statuses the status menu offers. ASSIGNED isn't one: only sending the
+ * offer email moves a volunteer on from it, and nothing moves them back.
+ */
+export const MENU_STATUSES = SHOWN_STATUSES.filter(
+  (status) => status !== "ASSIGNED",
+);
 
 /** A volunteer the shift popup can assign */
 export type VolunteerOption = {

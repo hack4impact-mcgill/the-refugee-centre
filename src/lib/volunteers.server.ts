@@ -2,14 +2,17 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 import type { Prisma } from "@/generated/prisma/client";
+import type { AssignmentStatus } from "@/generated/prisma/enums";
 import { getPositionOptions } from "@/lib/positions.server";
 import { prisma } from "@/lib/prisma";
 import {
   ACCEPTED_HISTORY_LABELS,
   attendedHours,
   historyStatusLabel,
+  needsAttendance,
   NOT_ACCEPTED_HISTORY_LABELS,
   type ShiftHistoryRow,
+  type UpcomingShiftRow,
   wasOffered,
 } from "@/lib/shift-history";
 import { isSignedIn } from "@/lib/supabase/server";
@@ -297,8 +300,10 @@ export async function getVolunteerShiftHistory(
 
 /**
  * Loads everything the History page needs: every shift offer whose shift has
- * started (not ASSIGNED ones, which were never sent), newest shift first, and
- * the position names to filter by. Redirects signed-out users to /login.
+ * started (not ASSIGNED ones, which were never sent), and the position names to
+ * filter by. Accepted shifts whose attendance isn't marked come first, then the
+ * rest; each newest shift first, then by name. Redirects signed-out users to
+ * /login.
  */
 export async function getShiftHistoryTableData(): Promise<{
   rows: ShiftHistoryRow[];
@@ -334,6 +339,12 @@ export async function getShiftHistoryTableData(): Promise<{
   return {
     rows: assignments
       .filter(wasOffered)
+      // Stable, so each group keeps the query's newest-first order.
+      .sort(
+        (a, b) =>
+          Number(needsAttendance(b.status, b.attendance)) -
+          Number(needsAttendance(a.status, a.attendance)),
+      )
       .map(({ id, status, attendance, volunteer, shift }) => ({
         id,
         volunteerId: volunteer.id,
@@ -344,6 +355,56 @@ export async function getShiftHistoryTableData(): Promise<{
         statusLabel: historyStatusLabel(status, attendance),
         hours: attendedHours(shift, attendance),
       })),
+    positionNames: positions.map(({ name }) => name),
+  };
+}
+
+/**
+ * Loads everything the Upcoming page needs: every shift that hasn't started,
+ * soonest first, with how many of its volunteers accepted, are awaiting a
+ * reply or haven't been sent the offer yet, and the position names to filter
+ * by. Shifts with no volunteers are included. Redirects signed-out users to
+ * /login.
+ */
+export async function getUpcomingShiftsTableData(): Promise<{
+  rows: UpcomingShiftRow[];
+  positionNames: string[];
+}> {
+  if (!(await isSignedIn())) redirect("/login");
+
+  const [shifts, positions] = await Promise.all([
+    prisma.shift.findMany({
+      where: { startTime: { gt: new Date() } },
+      orderBy: [{ startTime: "asc" }, { position: { name: "asc" } }],
+      select: {
+        id: true,
+        startTime: true,
+        endTime: true,
+        allDay: true,
+        location: true,
+        volunteersNeeded: true,
+        position: { select: { name: true } },
+        assignments: {
+          where: { status: { in: ["ACCEPTED", "PENDING", "ASSIGNED"] } },
+          select: { status: true },
+        },
+      },
+    }),
+    getPositionOptions(),
+  ]);
+
+  return {
+    rows: shifts.map(({ position, assignments, ...shift }) => {
+      const count = (status: AssignmentStatus) =>
+        assignments.filter((assignment) => assignment.status === status).length;
+      return {
+        ...shift,
+        position: position.name,
+        accepted: count("ACCEPTED"),
+        awaitingReply: count("PENDING"),
+        notSent: count("ASSIGNED"),
+      };
+    }),
     positionNames: positions.map(({ name }) => name),
   };
 }

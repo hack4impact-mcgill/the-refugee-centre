@@ -13,6 +13,7 @@ import { BsSaveFill } from "react-icons/bs";
 import { Language } from "@/generated/prisma/enums";
 import { toast } from "@/components/toast";
 import MultiSelect from "@/components/multi-select";
+import PhoneInput from "@/components/phone-input";
 import type { VolunteerRecord } from "@/lib/schemas/volunteer";
 import {
   createVolunteer,
@@ -191,6 +192,7 @@ export default function VolunteerForm({
           id="email"
           label="Email"
           type="email"
+          required
           autoComplete="off"
           defaultValue={volunteer?.email ?? ""}
           error={fieldErrors.email}

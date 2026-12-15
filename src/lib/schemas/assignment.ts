@@ -23,3 +23,16 @@ export const statusChangeSchema = z.object({
 });
 
 export type StatusChange = z.input<typeof statusChangeSchema>;
+
+/** The most offers POST /api/offers marks sent at once */
+export const MAX_OFFERS = 500;
+
+/** The body POST /api/offers accepts: the ASSIGNED volunteers to mark sent */
+export const sendOffersSchema = z.object({
+  offers: z
+    .array(z.object({ shiftId: z.uuid(), volunteerId: z.uuid() }))
+    .min(1)
+    .max(MAX_OFFERS),
+});
+
+export type SendOffers = z.input<typeof sendOffersSchema>;

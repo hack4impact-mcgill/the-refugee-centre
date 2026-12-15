@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
 import dynamic from "next/dynamic";
 import {
   useCalendarController,
   type DateSelectInfo,
   type DatesSetInfo,
+  type EventApi,
   type EventClickInfo,
+  type EventDisplayInfo,
   type EventDropInfo,
   type EventInput,
   type EventResizeDoneInfo,
@@ -16,7 +18,7 @@ import dayGridPlugin from "@fullcalendar/react/daygrid";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
 import { BsChevronLeft, BsChevronRight } from "react-icons/bs";
-import { FaPaperPlane } from "react-icons/fa";
+import { FaMagic, FaPaperPlane } from "react-icons/fa";
 
 import type { ConfirmationRequired } from "@/app/api/shifts/[id]/route";
 import ConfirmDialog from "@/components/confirm-dialog";
@@ -35,6 +37,7 @@ import {
   titleOf,
   type ShiftDraft,
   type ShiftEvent,
+  type ShiftFocus,
 } from "@/lib/shifts";
 import type {
   RecurrenceInput,
@@ -44,7 +47,16 @@ import type {
 } from "@/lib/schemas/shift";
 import type { PositionOption } from "@/lib/schemas/position";
 import type { VolunteerOption } from "@/lib/assignments";
+import ShiftConfirmation from "./shift-confirmation";
 import ShiftPopup from "./shift-popup";
+import { trackShiftOutline, untrackShiftOutline } from "./shift-outline";
+import {
+  createStickyDrag,
+  DAY_CELL_CLASS,
+  DAY_LANE_CLASS,
+  SHIFT_CLASS,
+  spansDays,
+} from "./sticky-drag";
 
 import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
@@ -64,10 +76,81 @@ const navButtonClassName =
 const todayButtonClassName =
   "flex h-9.5 cursor-pointer items-center rounded-lg border border-sandstone-300 px-3 py-2 text-body1 text-navy-900 transition-colors hover:bg-sandstone-300";
 
+/** The hour the week view ends at */
+const CLOSING_HOUR = 22;
+const HOUR_MS = 60 * 60 * 1000;
+
+/** A press that moves this far (px) or lasts this long (ms) isn't a click */
+const DRAG_DISTANCE = 5;
+const HOLD_MS = 300;
+
+/**
+ * How long (ms) a shift takes to fade to see-through as a drag starts, and
+ * back to solid on release (see .shift-preview in calendar-palette.css)
+ */
+const SHIFT_FADE_MS = 220;
+/**
+ * How long (ms) after release the shift drawn in the preview's place counts
+ * as landing, for FullCalendar to draw it (it then fades in to solid)
+ */
+const LANDING_MS = 500;
+
+/**
+ * Dragging, or pressing and holding, makes a shift of exactly the time selected.
+ * A click only selects one 15-minute step, so it makes a one-hour shift instead,
+ * starting earlier if it would run past closing time. A shift is never longer
+ * than its day.
+ */
+function newShiftTimes(
+  { start, end, allDay }: DateSelectInfo,
+  clicked: boolean,
+) {
+  const closing = new Date(start);
+  closing.setHours(allDay ? 24 : CLOSING_HOUR, 0, 0, 0);
+  if (spansDays(start, end)) return { start, end: closing };
+  if (!clicked || allDay || end.getTime() - start.getTime() >= HOUR_MS) {
+    return { start, end };
+  }
+  const newEnd = Math.min(start.getTime() + HOUR_MS, closing.getTime());
+  return { start: new Date(newEnd - HOUR_MS), end: new Date(newEnd) };
+}
+
+/** Hides the grid's line at each half hour (FullCalendar's minor slots) */
+function halfHourLineClass({ isMinor }: { isMinor: boolean }) {
+  return isMinor ? "slot-line-hidden" : "";
+}
+
 function todayLabelClass({ isToday }: { isToday: boolean }) {
   return isToday
     ? "rounded-full bg-navy-700 px-2 font-bold text-sandstone-200"
     : "";
+}
+
+/**
+ * While dragging out a new shift or moving one, FullCalendar draws a mirror of
+ * it under the pointer. That mirror looks provisional (see
+ * calendar-palette.css) until released, when the shift is drawn solid again.
+ * Resizing keeps the usual look. The shift just released (`landingId`) fades
+ * back in to solid. The open shift (`open`) lifts up with a shadow, and gets
+ * its outline too while its popup shows the form. Every shift has `shift`, so
+ * the open one's shadow eases back down when it closes.
+ */
+function shiftClass(
+  info: EventDisplayInfo,
+  open: { id: string; editing: boolean } | undefined,
+  landingId: string | undefined,
+) {
+  const isPreview = info.isMirror && !info.isResizing;
+  const isOpen = open !== undefined && info.event.id === open.id;
+  return [
+    SHIFT_CLASS,
+    isPreview && "shift-preview",
+    !info.isMirror && info.event.id === landingId && "shift-landing",
+    isOpen && "shift-open",
+    (isPreview || (isOpen && open.editing)) && "shift-outlined",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 const FullCalendar = dynamic(() => import("@fullcalendar/react"), {
@@ -198,7 +281,13 @@ function confirmationText({
 export default function Schedule({
   positions,
   volunteers,
+  focus,
 }: {
+  /**
+   * A shift to open on arrival, e.g. from the Upcoming page. The calendar
+   * starts at its date and opens its popup once its shifts load.
+   */
+  focus: ShiftFocus | null;
   /**
    * Every position, alphabetically. Adding one from the popup revalidates
    * the page, which passes the new list down.
@@ -209,8 +298,20 @@ export default function Schedule({
 }) {
   const calendar = useCalendarController();
   const todayButton = calendar.getButtonState().today;
+  const [stickyDrag] = useState(createStickyDrag);
   const [shifts, setShifts] = useState<ShiftEvent[]>([]);
   const [draft, setDraft] = useState<ShiftDraft | null>(null);
+  // Whether the open shift's popup shows the form rather than the summary
+  // (reported by the popup, which owns that choice)
+  const [editing, setEditing] = useState(false);
+  // Where and when the mouse was last pressed on the calendar, to tell a click
+  // from a drag or a hold
+  const pressedAt = useRef({ x: 0, y: 0, time: 0 });
+  // When the shift preview (FullCalendar's mirror) of this press was first
+  // drawn, so each redraw carries on its fade; null until then.
+  const previewShownAt = useRef<number | null>(null);
+  // The shift drawn where a preview was released, which fades in to solid
+  const landing = useRef<{ id: string; until: number } | null>(null);
   const [pending, setPending] = useState<"save" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Set when saving or deleting the open shift needs a second confirmation
@@ -220,8 +321,18 @@ export default function Schedule({
     affectedVolunteers: number;
     scope: SeriesScope;
   } | null>(null);
+  // The dates shown when "Send emails" was clicked, while its dialog is open
+  const [sendRange, setSendRange] = useState<{
+    start: Date;
+    end: Date;
+  } | null>(null);
+  // Bumped to remount an open shift popup: after offers are sent, so it reloads
+  // its statuses, and when the "Send emails" dialog opens a shift at a row
+  const [popupVersion, setPopupVersion] = useState(0);
   const loadController = useRef<AbortController | null>(null);
   const loadedRange = useRef<DatesSetInfo | null>(null);
+  // The shift to open once the first dates load, then null
+  const focusedShiftId = useRef(focus?.shiftId ?? null);
 
   async function loadShifts(info: DatesSetInfo) {
     loadedRange.current = info;
@@ -239,8 +350,10 @@ export default function Schedule({
       });
       if (!response.ok) throw new Error(await response.text());
       const records: ShiftRecord[] = await response.json();
-      setShifts(records.map(eventOf));
+      const events = records.map(eventOf);
+      setShifts(events);
       setError(null);
+      openFocusedShift(events);
     } catch (err) {
       if (controller.signal.aborted) return;
       console.error(err);
@@ -282,12 +395,36 @@ export default function Schedule({
     ];
   }, [shifts, draft]);
 
+  /** Starts a shift preview's fade, or carries it on after a redraw */
+  function handlePreviewMount(el: HTMLElement) {
+    const now = performance.now();
+    previewShownAt.current ??= now;
+    el.style.setProperty(
+      "--shift-preview-delay",
+      `${previewShownAt.current - now}ms`,
+    );
+  }
+
+  /** On release, has the shift drawn in the preview's place fade in */
+  function land(id: string) {
+    if (previewShownAt.current === null) return;
+    previewShownAt.current = null;
+    landing.current = { id, until: performance.now() + LANDING_MS };
+  }
+
   function handleSelect(info: DateSelectInfo) {
+    const { jsEvent } = info;
+    const { x, y, time } = pressedAt.current;
+    const clicked =
+      jsEvent !== null &&
+      jsEvent.timeStamp - time < HOLD_MS &&
+      Math.hypot(jsEvent.clientX - x, jsEvent.clientY - y) < DRAG_DISTANCE;
+    const id = crypto.randomUUID();
+    land(id);
     setDraft({
       ...EMPTY_SHIFT_DETAILS,
-      id: crypto.randomUUID(),
-      start: info.start,
-      end: info.end,
+      id,
+      ...newShiftTimes(info, clicked),
       allDay: info.allDay,
       isNew: true,
       revert: null,
@@ -297,8 +434,40 @@ export default function Schedule({
     info.view.calendar.unselect();
   }
 
-  function handleShiftClick(info: EventClickInfo) {
-    const { event } = info;
+  function handleShiftClick({ event }: EventClickInfo) {
+    // A new shift is already open, and has no saved details to show
+    if (draft?.isNew && draft.id === event.id) return;
+    openShift(event);
+  }
+
+  /**
+   * Opens a shift from the "Send emails" dialog, closing the dialog, as if
+   * `row` (a volunteer's id, or EMPTY_ROW) was clicked in its summary
+   */
+  function openShiftAt(id: string, row: string) {
+    // The popup can still be open if the dialog was opened by keyboard
+    discardDraft();
+    const event = calendar.view?.calendar.getEventById(id);
+    if (!event) {
+      toast.error("Couldn't open the shift", {
+        description: "Refresh the page and try again.",
+      });
+      return;
+    }
+    setSendRange(null);
+    setPopupVersion((version) => version + 1);
+    openShift(event, row);
+  }
+
+  /**
+   * Opens a saved shift's popup, on its summary unless given an `openRow`.
+   * Takes a calendar event, or the same fields of a shift that isn't drawn yet
+   * (see `openFocusedShift`).
+   */
+  function openShift(
+    event: Pick<EventApi, "id" | "start" | "end" | "allDay" | "extendedProps">,
+    openRow?: string,
+  ) {
     const start = event.start ?? new Date();
     const details = detailsFromEvent(event.extendedProps);
 
@@ -312,11 +481,41 @@ export default function Schedule({
       revert: null,
       repeat: repeatOf(details.recurrence),
       savedStart: start,
+      openRow,
+    });
+  }
+
+  /**
+   * On the first load, opens the shift the page was linked to, if it is still
+   * there, and drops it from the URL so reloading doesn't open it again.
+   */
+  function openFocusedShift(events: ShiftEvent[]) {
+    const id = focusedShiftId.current;
+    if (!id) return;
+    focusedShiftId.current = null;
+    window.history.replaceState(null, "", window.location.pathname);
+
+    const event = events.find((shift) => shift.id === id);
+    if (!event) return;
+    // FullCalendar hasn't drawn it yet, so there's no calendar event to pass.
+    openShift({
+      id,
+      start: new Date(event.start),
+      end: new Date(event.end),
+      allDay: event.allDay,
+      extendedProps: event.extendedProps,
     });
   }
 
   function handleShiftChange(info: EventDropInfo | EventResizeDoneInfo) {
-    const { event } = info;
+    const { event, oldEvent } = info;
+    // Pushed against the edge of the calendar it was already at
+    if (
+      event.start?.getTime() === oldEvent.start?.getTime() &&
+      event.end?.getTime() === oldEvent.end?.getTime()
+    ) {
+      return;
+    }
     const start = event.start ?? new Date();
 
     setDraft((current) => {
@@ -350,6 +549,34 @@ export default function Schedule({
     draft?.revert?.();
     setDraft(null);
     setConfirming(null);
+  }
+
+  /**
+   * Replaces the open (saved, unedited) shift with an unsaved copy of it on
+   * the next day, which opens in the form to adjust and create. Volunteers
+   * aren't copied, and the copy is a one-off even when the original repeats.
+   */
+  function duplicateDraft() {
+    if (!draft) return;
+    // setDate keeps the same clock time across a daylight-saving change.
+    const nextDay = (date: Date) => {
+      const moved = new Date(date);
+      moved.setDate(moved.getDate() + 1);
+      return moved;
+    };
+    setConfirming(null);
+    setDraft({
+      ...detailsOf(draft),
+      recurrence: null,
+      id: crypto.randomUUID(),
+      start: nextDay(draft.start),
+      end: nextDay(draft.end),
+      allDay: draft.allDay,
+      isNew: true,
+      revert: null,
+      repeat: null,
+      savedStart: null,
+    });
   }
 
   function addShift(shift: ShiftEvent) {
@@ -568,10 +795,17 @@ export default function Schedule({
             </p>
           )}
           <button type="button" className={actionButtonClassName}>
-            <FaPaperPlane aria-hidden className="size-5.5" />
-            Assign shifts
+            <FaMagic aria-hidden className="size-5.5" />
+            Auto-assign vacancies
           </button>
-          <button type="button" className={actionButtonClassName}>
+          <button
+            type="button"
+            onClick={() => {
+              const range = loadedRange.current;
+              if (range) setSendRange({ start: range.start, end: range.end });
+            }}
+            className={actionButtonClassName}
+          >
             <FaPaperPlane aria-hidden className="size-5.5" />
             Send emails
           </button>
@@ -579,7 +813,19 @@ export default function Schedule({
       </div>
 
       <div className="relative min-w-0 flex-1">
-        <div className="absolute inset-0">
+        <div
+          className="absolute inset-0"
+          style={{ "--shift-fade": `${SHIFT_FADE_MS}ms` } as CSSProperties}
+          onPointerDownCapture={(event) => {
+            pressedAt.current = {
+              x: event.clientX,
+              y: event.clientY,
+              time: event.timeStamp,
+            };
+            previewShownAt.current = null;
+            stickyDrag.onPress(event);
+          }}
+        >
           <FullCalendar
             controller={calendar}
             plugins={[
@@ -587,13 +833,20 @@ export default function Schedule({
               timeGridPlugin,
               dayGridPlugin,
               interactionPlugin,
+              stickyDrag.plugin,
             ]}
-            initialView="timeGridWeek"
+            initialView={focus?.view ?? "timeGridWeek"}
+            initialDate={focus?.date}
             headerToolbar={false}
             height="100%"
             dayHeaderInnerClass={todayLabelClass}
             dayCellTopInnerClass={todayLabelClass}
+            // Empty time can be dragged over to create a shift (week, then month)
+            dayLaneClass={`${DAY_LANE_CLASS} cursor-crosshair`}
+            dayCellClass={`${DAY_CELL_CLASS} cursor-crosshair`}
             views={{
+              // All-day shifts could only be resized to more days
+              dayGridMonth: { eventDurationEditable: false },
               timeGridWeek: {
                 titleFormat: {
                   month: "long",
@@ -602,9 +855,18 @@ export default function Schedule({
                 },
                 allDaySlot: false,
                 slotMinTime: "09:00",
-                slotMaxTime: "22:00",
+                slotMaxTime: `${CLOSING_HOUR}:00`,
+                // Shifts are dragged out, moved and resized by the quarter
+                // hour, though the grid only has a line every hour.
+                snapDuration: "00:15",
+                slotLaneClass: halfHourLineClass,
+                slotHeaderClass: halfHourLineClass,
                 nowIndicator: true,
                 expandRows: true,
+                // While dragging out a shift, only the shift itself shows, not
+                // the shaded time slot behind it. (Month view has no shift
+                // preview, so it keeps the highlight.)
+                highlightClass: "invisible",
                 // Same markup as FullCalendar's default, with the title above the time.
                 eventContent: (info) => (
                   <>
@@ -623,7 +885,31 @@ export default function Schedule({
             editable
             selectable
             selectMirror
+            eventClass={(info) =>
+              shiftClass(
+                info,
+                draft ? { id: draft.id, editing } : undefined,
+                landing.current && performance.now() < landing.current.until
+                  ? landing.current.id
+                  : undefined,
+              )
+            }
+            eventDidMount={({ el, isMirror, isResizing }) => {
+              trackShiftOutline(el);
+              if (isMirror && !isResizing) handlePreviewMount(el);
+            }}
+            eventWillUnmount={({ el }) => untrackShiftOutline(el)}
             select={handleSelect}
+            // Refuses a resize into another day, by touch (the mouse can't)
+            eventAllow={({ start, end }, shift) =>
+              !spansDays(start, end) ||
+              (shift?.start && shift.end
+                ? spansDays(shift.start, shift.end)
+                : false)
+            }
+            eventDragStart={stickyDrag.onDragStart}
+            eventResizeStart={stickyDrag.onResizeStart}
+            eventDragStop={({ event }) => land(event.id)}
             eventClick={handleShiftClick}
             eventDrop={handleShiftChange}
             eventResize={handleShiftChange}
@@ -633,7 +919,7 @@ export default function Schedule({
 
       {draft && (
         <ShiftPopup
-          key={draft.id}
+          key={`${draft.id}:${popupVersion}`}
           draft={draft}
           positions={positions}
           volunteers={volunteers}
@@ -649,7 +935,18 @@ export default function Schedule({
           onSave={saveDraft}
           onDelete={(scope) => deleteDraft({ scope })}
           onDiscard={discardDraft}
+          onDuplicate={duplicateDraft}
+          onEditingChange={setEditing}
           suspended={confirming !== null}
+        />
+      )}
+
+      {sendRange && (
+        <ShiftConfirmation
+          range={sendRange}
+          onClose={() => setSendRange(null)}
+          onSent={() => setPopupVersion((version) => version + 1)}
+          onOpenShift={openShiftAt}
         />
       )}
 

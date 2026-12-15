@@ -106,8 +106,10 @@ export function useShiftAssignments({
     });
   }
 
+  /** Puts a volunteer picked from the search in a row, selected to assign */
   function place(volunteer: VolunteerOption) {
     setPlaced((current) => [...current, volunteer]);
+    setSelected((current) => new Set(current).add(volunteer.id));
   }
 
   /** Drops placed volunteers from the bottom so the rows fit `spots` */

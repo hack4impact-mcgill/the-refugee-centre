@@ -1,4 +1,19 @@
+import { parsePhoneNumberFromString } from "libphonenumber-js";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
+
+/**
+ * Formats a stored E.164 number for people to read: `+1 (514) 555-0101` for
+ * North American numbers and e.g. `+44 7911 123456` for others. Anything that
+ * doesn't parse is shown as stored.
+ */
+export function formatPhone(phone: string | null) {
+  if (!phone) return phone;
+  const parsed = parsePhoneNumberFromString(phone);
+  if (!parsed) return phone;
+  return parsed.countryCallingCode === "1"
+    ? `+1 ${parsed.formatNational()}`
+    : parsed.formatInternational();
+}
 
 function formatMinute(minute: number) {
   const hours = Math.floor(minute / 60) % 24;

@@ -1,4 +1,8 @@
-import type { AssignmentStatus, Attendance } from "@/generated/prisma/enums";
+import type {
+  AssignmentStatus,
+  Attendance,
+  ShiftLocation,
+} from "@/generated/prisma/enums";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
 import { allDaySpanDays } from "@/lib/shifts";
 
@@ -15,6 +19,23 @@ export type ShiftHistoryRow = {
   statusLabel: string;
   /** Null unless the volunteer attended. */
   hours: number | null;
+};
+
+/** One row of the Upcoming page: one shift that hasn't started yet. */
+export type UpcomingShiftRow = {
+  /** The shift's id. */
+  id: string;
+  position: string;
+  startTime: Date;
+  endTime: Date;
+  allDay: boolean;
+  location: ShiftLocation;
+  volunteersNeeded: number;
+  accepted: number;
+  /** Offers sent that haven't been answered yet (PENDING). */
+  awaitingReply: number;
+  /** Volunteers assigned whose offer hasn't been sent yet (ASSIGNED). */
+  notSent: number;
 };
 
 type ShiftTimes = { startTime: Date; endTime: Date; allDay: boolean };
@@ -46,6 +67,15 @@ const STATUS_LABELS: Record<Exclude<OfferStatus, "ACCEPTED">, string> = {
   WITHDRAWN: "Withdrawn",
   CANCELLED_BY_VOLUNTEER: "Cancelled",
 };
+
+/**
+ * Whether the volunteer accepted the shift but their attendance hasn't been
+ * marked ("Not Marked"). Offers that weren't accepted are also stored as
+ * UNMARKED, but have no attendance to mark.
+ */
+export function needsAttendance(status: OfferStatus, attendance: Attendance) {
+  return status === "ACCEPTED" && attendance === "UNMARKED";
+}
 
 /** The anchors of a volunteer's shift history page's three groups. */
 export type ShiftHistoryGroupId = "upcoming" | "past-accepted" | "not-accepted";
