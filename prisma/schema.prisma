@@ -15,6 +15,11 @@ model Volunteer {
   name      String
   phone     String?
   email     String?    @unique
+  status    String?
+  gender    String?
+  frequency String?
+  license   Boolean?
+  car       Boolean?
   languages Language[] @default([])
   notes     String?
 

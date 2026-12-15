@@ -97,6 +97,25 @@ export default async function VolunteerProfilePage({
         <ProfileField label="Name" value={volunteer.name} />
         <ProfileField label="Email" value={volunteer.email} />
         <ProfileField label="Phone Number" value={volunteer.phone} />
+        <ProfileField label="Status" value={volunteer.status} />
+        <ProfileField label="Gender" value={volunteer.gender} />
+        <ProfileField label="Frequency" value={volunteer.frequency} />
+        <ProfileField
+          label="Driver's License"
+          value={
+            volunteer.license === null
+              ? null
+              : volunteer.license
+                ? "Yes"
+                : "No"
+          }
+        />
+        <ProfileField
+          label="Car"
+          value={
+            volunteer.car === null ? null : volunteer.car ? "Yes" : "No"
+          }
+        />
         <ProfileField
           label="Spoken Languages"
           value={volunteer.languages.join(", ")}

@@ -141,6 +141,8 @@ export default function VolunteerForm({
     for (const positionId of positionIds) {
       formData.append("positionIds", positionId);
     }
+    formData.set("license", formData.has("license") ? "true" : "false");
+    formData.set("car", formData.has("car") ? "true" : "false");
     formData.set("availability", JSON.stringify(windows));
     startTransition(() => formAction(formData));
   }
@@ -202,6 +204,53 @@ export default function VolunteerForm({
           defaultValue={volunteer?.phone ?? ""}
           error={fieldErrors.phone}
         />
+        <TextField
+          id="status"
+          label="Status"
+          autoComplete="off"
+          defaultValue={volunteer?.status ?? ""}
+          error={fieldErrors.status}
+        />
+        <TextField
+          id="gender"
+          label="Gender"
+          autoComplete="off"
+          defaultValue={volunteer?.gender ?? ""}
+          error={fieldErrors.gender}
+        />
+        <TextField
+          id="frequency"
+          label="Frequency"
+          autoComplete="off"
+          defaultValue={volunteer?.frequency ?? ""}
+          error={fieldErrors.frequency}
+        />
+        <FormField id="license" label="Driver's License">
+          <label className="flex h-9 items-center gap-2 text-body2 text-navy-900">
+            <input
+              id="license"
+              name="license"
+              type="checkbox"
+              value="true"
+              defaultChecked={volunteer?.license === true}
+              className="size-4 accent-navy-900"
+            />
+            Has a driver&apos;s license
+          </label>
+        </FormField>
+        <FormField id="car" label="Car">
+          <label className="flex h-9 items-center gap-2 text-body2 text-navy-900">
+            <input
+              id="car"
+              name="car"
+              type="checkbox"
+              value="true"
+              defaultChecked={volunteer?.car === true}
+              className="size-4 accent-navy-900"
+            />
+            Has access to a car
+          </label>
+        </FormField>
 
         <FormField id="languages" label="Spoken Languages">
           <div className="w-full max-w-90">
