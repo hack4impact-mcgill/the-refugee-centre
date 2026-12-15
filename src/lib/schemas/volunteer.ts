@@ -76,12 +76,21 @@ export const volunteerInputSchema = z.object({
     .min(1, "Enter the volunteer's email address.")
     .pipe(z.email("Enter a valid email address.")),
   phone: phoneSchema,
-  status: z.string().trim().transform((value) => value || null),
+  status: z
+    .string()
+    .trim()
+    .transform((value) => value || null),
   languages: z
     .array(z.enum(Language))
     .transform((languages) => [...new Set(languages)]),
-  gender: z.string().trim().transform((value) => value || null),
-  frequency: z.string().trim().transform((value) => value || null),
+  gender: z
+    .string()
+    .trim()
+    .transform((value) => value || null),
+  frequency: z
+    .string()
+    .trim()
+    .transform((value) => value || null),
   license: optionalBoolean,
   car: optionalBoolean,
   positionIds: z

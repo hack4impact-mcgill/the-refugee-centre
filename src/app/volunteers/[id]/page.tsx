@@ -105,18 +105,12 @@ export default async function VolunteerProfilePage({
         <ProfileField
           label="Driver's License"
           value={
-            volunteer.license === null
-              ? null
-              : volunteer.license
-                ? "Yes"
-                : "No"
+            volunteer.license === null ? null : volunteer.license ? "Yes" : "No"
           }
         />
         <ProfileField
           label="Car"
-          value={
-            volunteer.car === null ? null : volunteer.car ? "Yes" : "No"
-          }
+          value={volunteer.car === null ? null : volunteer.car ? "Yes" : "No"}
         />
         <ProfileField
           label="Spoken Languages"
