@@ -8,7 +8,7 @@ import {
 import type { PositionOption } from "@/lib/schemas/position";
 
 /** An ISO date string with a timezone (e.g. from `toISOString()`), as a Date. */
-const isoDate = z.iso
+export const isoDate = z.iso
   .datetime({ offset: true })
   .transform((value) => new Date(value));
 

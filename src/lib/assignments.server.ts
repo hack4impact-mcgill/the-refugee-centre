@@ -11,6 +11,9 @@ import {
   type VolunteerOption,
 } from "@/lib/assignments";
 import { prisma } from "@/lib/prisma";
+import { RANKING_CONFIG } from "@/lib/ranking/config";
+import { rankVolunteers } from "@/lib/ranking/rank";
+import type { RankingShift } from "@/lib/ranking/types";
 import { isSignedIn } from "@/lib/supabase/server";
 
 type Tx = Prisma.TransactionClient;
@@ -23,7 +26,10 @@ const ALREADY_ON_SHIFT = "Some of those volunteers are already on this shift.";
 /** Every volunteer, alphabetically, for the shift popup's search. */
 export async function getVolunteerOptions(): Promise<VolunteerOption[]> {
   if (!(await isSignedIn())) redirect("/login");
+  return findVolunteerOptions();
+}
 
+async function findVolunteerOptions(): Promise<VolunteerOption[]> {
   const volunteers = await prisma.volunteer.findMany({
     orderBy: { name: "asc" },
     select: {
@@ -40,6 +46,47 @@ export async function getVolunteerOptions(): Promise<VolunteerOption[]> {
     ...volunteer,
     positionIds: positions.map(({ positionId }) => positionId),
   }));
+}
+
+/**
+ * The volunteers best suited to a shift, best first, at most `limit` (see
+ * `rankVolunteers`). They're ranked for `shift` as given, which can hold the
+ * popup's unsaved edits, but who is already on it comes from the saved shift.
+ * Returns null when there's no such shift.
+ */
+export async function getSuggestedVolunteerIds(
+  shiftId: string,
+  shift: Omit<RankingShift, "id">,
+  limit: number,
+): Promise<string[] | null> {
+  const saved = await prisma.shift.findUnique({
+    where: { id: shiftId },
+    select: { id: true },
+  });
+  if (!saved) return null;
+
+  const [volunteers, assignments] = await Promise.all([
+    findVolunteerOptions(),
+    // Every assignment, however old: no-shows count forever.
+    prisma.shiftAssignment.findMany({
+      select: {
+        volunteerId: true,
+        shiftId: true,
+        status: true,
+        attendance: true,
+        shift: { select: { startTime: true, endTime: true } },
+      },
+    }),
+  ]);
+  return rankVolunteers(
+    volunteers,
+    assignments,
+    { ...shift, id: shiftId },
+    new Date(),
+    RANKING_CONFIG,
+  )
+    .slice(0, limit)
+    .map(({ volunteerId }) => volunteerId);
 }
 
 /** A shift's assignments as the popup lists them: withdrawn ones aside, in the order assigned */

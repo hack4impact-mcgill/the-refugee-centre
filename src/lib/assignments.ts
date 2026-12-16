@@ -3,9 +3,8 @@ import type {
   Language,
   ShiftLocation,
 } from "@/generated/prisma/enums";
+import { availabilityRanges, isCovered } from "@/lib/ranking/availability";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
-import { isCovered } from "@/lib/ranking/filters";
-import { shiftTimeRanges } from "@/lib/ranking/time";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
 
 /**
@@ -97,6 +96,13 @@ export type VolunteerOption = {
   availability: AvailabilityWindow[];
 };
 
+/**
+ * What GET /api/shifts/[id]/suggestions returns: volunteers to fill the
+ * shift's open spots, best first. Only their order, so how they rank (and
+ * their attendance) stays on the server.
+ */
+export type Suggestions = { volunteerIds: string[] };
+
 /** The status pill beside a volunteer, and the colour of their avatar */
 export const STATUS_STYLES: Record<
   ShownStatus,
@@ -160,13 +166,11 @@ export function fitCheckFor(shift: {
   end: Date;
   allDay: boolean;
 }) {
-  // Availability is by time of day, which an all-day shift doesn't have.
-  const ranges = shift.allDay
-    ? []
-    : shiftTimeRanges(
-        { startTime: shift.start, endTime: shift.end },
-        RANKING_CONFIG.timeZone,
-      );
+  // The same check the ranking makes (none for an all-day shift)
+  const ranges = availabilityRanges(
+    { startTime: shift.start, endTime: shift.end, allDay: shift.allDay },
+    RANKING_CONFIG.timeZone,
+  );
 
   return (volunteer: VolunteerOption): string | null => {
     if (shift.position && !volunteer.positionIds.includes(shift.position.id)) {

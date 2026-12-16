@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { Language } from "@/generated/prisma/enums";
 import { SHOWN_STATUSES } from "@/lib/assignments";
-import { MAX_VOLUNTEERS_NEEDED } from "@/lib/schemas/shift";
+import { isoDate, MAX_VOLUNTEERS_NEEDED } from "@/lib/schemas/shift";
 
 export const volunteerIdParamSchema = z.uuid();
 
@@ -23,6 +24,25 @@ export const statusChangeSchema = z.object({
 });
 
 export type StatusChange = z.input<typeof statusChangeSchema>;
+
+/**
+ * The query GET /api/shifts/[id]/suggestions accepts: how many volunteers to
+ * suggest, and the shift as the popup shows it, unsaved edits included.
+ * `languages` (the required ones) repeats, one per language.
+ */
+export const suggestionsQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(MAX_VOLUNTEERS_NEEDED),
+    start: isoDate,
+    end: isoDate,
+    allDay: z.stringbool(),
+    positionId: z.uuid("positionId must be a position's id"),
+    languages: z.array(z.enum(Language)),
+  })
+  .refine(({ start, end }) => end >= start, {
+    message: "end must not be before start",
+    path: ["end"],
+  });
 
 /** The most offers POST /api/offers marks sent at once */
 export const MAX_OFFERS = 500;

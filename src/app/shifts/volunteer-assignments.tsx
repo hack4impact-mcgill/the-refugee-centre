@@ -195,12 +195,23 @@ export default function VolunteerAssignments({
     loadError,
     pending,
     changingStatus,
+    suggesting,
   } = state;
   const disabled = draft.isNew || loading || loadError;
+  // Nobody is placed by hand while auto-assign's suggestions are on their way.
+  const placingDisabled = disabled || suggesting;
   const emptyRows = Math.max(
     0,
     draft.volunteersNeeded - active.length - placed.length,
   );
+  // Why auto-assign can't run, if it can't
+  const autoAssignBlocker = draft.isNew
+    ? "Create the shift first"
+    : !draft.position
+      ? "Pick a position first"
+      : emptyRows <= 0
+        ? "Every row is filled"
+        : null;
 
   // Includes rows still animating out
   const emptyRowList = useEmptyRows(emptyRows, draft.volunteersNeeded);
@@ -258,7 +269,7 @@ export default function VolunteerAssignments({
   }
 
   function choose(volunteer: VolunteerOption) {
-    if (emptyRows <= 0) return;
+    if (emptyRows <= 0 || suggesting) return;
     state.place(volunteer);
     setQuery("");
     setActiveIndex(0);
@@ -332,7 +343,7 @@ export default function VolunteerAssignments({
         <div className="min-w-0 flex-1">
           <div
             className={`flex h-9.5 items-center gap-3 rounded-lg border border-sandstone-300 bg-white px-3 focus-within:border-navy-700 ${
-              disabled ? "opacity-60" : ""
+              placingDisabled ? "opacity-60" : ""
             }`}
           >
             <BsSearch
@@ -353,7 +364,7 @@ export default function VolunteerAssignments({
                 activeMatch ? optionId(activeIndex) : undefined
               }
               autoComplete="off"
-              disabled={disabled}
+              disabled={placingDisabled}
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
@@ -432,15 +443,36 @@ export default function VolunteerAssignments({
           )}
         </div>
 
-        {/* TODO: fill the empty rows with the best-ranked volunteers. */}
+        {/* Fills the empty rows with the best-ranked volunteers, to check before assigning */}
         <button
           type="button"
-          disabled
+          disabled={disabled || autoAssignBlocker !== null}
+          aria-busy={suggesting || undefined}
           aria-label="Auto-assign volunteers"
-          title="Auto-assign volunteers (coming soon)"
-          className="flex size-9.5 shrink-0 cursor-not-allowed items-center justify-center rounded-lg bg-navy-400 text-navy-900"
+          title={
+            autoAssignBlocker ??
+            (suggesting ? "Finding volunteers…" : "Auto-assign volunteers")
+          }
+          onClick={() => {
+            if (!draft.position) return;
+            state.autoAssign(
+              {
+                start,
+                end,
+                allDay,
+                positionId: draft.position.id,
+                requiredLanguages,
+              },
+              volunteers,
+              emptyRows,
+            );
+          }}
+          className="flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-navy-400 text-navy-900 transition-colors hover:bg-navy-500 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-navy-400 aria-busy:cursor-wait"
         >
-          <FaMagic aria-hidden className="size-4.5" />
+          <FaMagic
+            aria-hidden
+            className={`size-4.5 ${suggesting ? "animate-pulse" : ""}`}
+          />
         </button>
       </div>
 
@@ -486,7 +518,7 @@ export default function VolunteerAssignments({
                 data-highlighted={
                   (index === 0 && highlightedRow === EMPTY_ROW) || undefined
                 }
-                disabled={disabled}
+                disabled={placingDisabled}
                 onClick={() => {
                   searchRef.current?.focus();
                   setOpen(true);

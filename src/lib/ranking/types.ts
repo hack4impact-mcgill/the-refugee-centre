@@ -30,6 +30,7 @@ export type RankingShift = {
   id: string;
   startTime: Date;
   endTime: Date;
+  allDay: boolean;
   positionId: string;
   requiredLanguages: Language[];
 };
