@@ -59,16 +59,16 @@ export async function getSuggestedVolunteerIds(
   shift: Omit<RankingShift, "id">,
   limit: number,
 ): Promise<string[] | null> {
-  const saved = await prisma.shift.findUnique({
-    where: { id: shiftId },
-    select: { id: true },
-  });
-  if (!saved) return null;
-
-  const [volunteers, assignments] = await Promise.all([
+  const [saved, volunteers, assignments] = await Promise.all([
+    prisma.shift.findUnique({ where: { id: shiftId }, select: { id: true } }),
     findVolunteerOptions(),
-    // Every assignment, however old: no-shows count forever.
+    // However old, since no-shows count forever. Only the ones the ranking
+    // reads: those holding a spot (attendance only counts on ACCEPTED), and
+    // any on this shift, so turning it down still rules a volunteer out.
     prisma.shiftAssignment.findMany({
+      where: {
+        OR: [{ shiftId }, { status: { in: [...ACTIVE_STATUSES] } }],
+      },
       select: {
         volunteerId: true,
         shiftId: true,
@@ -78,6 +78,8 @@ export async function getSuggestedVolunteerIds(
       },
     }),
   ]);
+  if (!saved) return null;
+
   return rankVolunteers(
     volunteers,
     assignments,

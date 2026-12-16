@@ -8,7 +8,7 @@ import {
 import type { PositionOption } from "@/lib/schemas/position";
 
 /** An ISO date string with a timezone (e.g. from `toISOString()`), as a Date. */
-export const isoDate = z.iso
+const isoDate = z.iso
   .datetime({ offset: true })
   .transform((value) => new Date(value));
 
@@ -35,7 +35,7 @@ export const MAX_VOLUNTEERS_NEEDED = 50;
 export const MAX_NOTES_LENGTH = 2000;
 
 /** A shift's own columns, as POST and PATCH accept them */
-const shiftFields = z.object({
+export const shiftFields = z.object({
   // The position is also the shift's title.
   positionId: z.uuid("positionId must be a position's id"),
   startTime: isoDate,
@@ -73,10 +73,10 @@ export const recurrenceInputSchema = z.object({
 /** Which shifts of a series a change or delete applies to */
 export const seriesScopeSchema = z.enum(["this", "following", "all"]);
 
-function endNotBeforeStart(shift: { startTime: Date; endTime: Date }) {
+export function endNotBeforeStart(shift: { startTime: Date; endTime: Date }) {
   return shift.endTime >= shift.startTime;
 }
-const endBeforeStartError = {
+export const endBeforeStartError = {
   message: "endTime must not be before startTime",
   path: ["endTime"],
 };

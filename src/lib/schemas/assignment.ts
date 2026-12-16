@@ -1,7 +1,11 @@
 import { z } from "zod";
-import { Language } from "@/generated/prisma/enums";
 import { SHOWN_STATUSES } from "@/lib/assignments";
-import { isoDate, MAX_VOLUNTEERS_NEEDED } from "@/lib/schemas/shift";
+import {
+  endBeforeStartError,
+  endNotBeforeStart,
+  MAX_VOLUNTEERS_NEEDED,
+  shiftFields,
+} from "@/lib/schemas/shift";
 
 export const volunteerIdParamSchema = z.uuid();
 
@@ -27,22 +31,22 @@ export type StatusChange = z.input<typeof statusChangeSchema>;
 
 /**
  * The query GET /api/shifts/[id]/suggestions accepts: how many volunteers to
- * suggest, and the shift as the popup shows it, unsaved edits included.
- * `languages` (the required ones) repeats, one per language.
+ * suggest, and the shift as the popup shows it, unsaved edits included, with
+ * the shift's own field rules. `requiredLanguages` repeats, one per language.
  */
-export const suggestionsQuerySchema = z
-  .object({
-    limit: z.coerce.number().int().min(1).max(MAX_VOLUNTEERS_NEEDED),
-    start: isoDate,
-    end: isoDate,
-    allDay: z.stringbool(),
-    positionId: z.uuid("positionId must be a position's id"),
-    languages: z.array(z.enum(Language)),
+export const suggestionsQuerySchema = shiftFields
+  .pick({
+    positionId: true,
+    startTime: true,
+    endTime: true,
+    requiredLanguages: true,
   })
-  .refine(({ start, end }) => end >= start, {
-    message: "end must not be before start",
-    path: ["end"],
-  });
+  .extend({
+    // A query string's "true" or "false"
+    allDay: z.stringbool(),
+    limit: z.coerce.number().int().min(1).max(MAX_VOLUNTEERS_NEEDED),
+  })
+  .refine(endNotBeforeStart, endBeforeStartError);
 
 /** The most offers POST /api/offers marks sent at once */
 export const MAX_OFFERS = 500;

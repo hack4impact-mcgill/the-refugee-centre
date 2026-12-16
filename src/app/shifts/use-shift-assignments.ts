@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "@/components/toast";
-import type { Language } from "@/generated/prisma/enums";
 import {
   isActive,
   STATUS_STYLES,
@@ -13,41 +12,31 @@ import {
   type Suggestions,
   type VolunteerOption,
 } from "@/lib/assignments";
+import type { RankingShift } from "@/lib/ranking/types";
 import type { AssignmentChange, StatusChange } from "@/lib/schemas/assignment";
 
-/** The shift as the popup shows it (unsaved edits included), to suggest volunteers for */
-export type SuggestionShift = {
-  start: Date;
-  end: Date;
-  allDay: boolean;
-  positionId: string;
-  requiredLanguages: Language[];
-};
+/** Auto-assign's toasts replace each other rather than stack */
+const AUTO_ASSIGN_TOAST = "auto-assign";
 
-/** Up to `limit` volunteer ids for the shift, best first */
+/** Up to `limit` suggested volunteers for the shift as the popup shows it */
 async function fetchSuggestions(
   shiftId: string,
-  shift: SuggestionShift,
+  shift: Omit<RankingShift, "id">,
   limit: number,
 ): Promise<Suggestions> {
   const query = new URLSearchParams({
     limit: String(limit),
-    start: shift.start.toISOString(),
-    end: shift.end.toISOString(),
+    startTime: shift.startTime.toISOString(),
+    endTime: shift.endTime.toISOString(),
     allDay: String(shift.allDay),
     positionId: shift.positionId,
   });
   for (const language of shift.requiredLanguages) {
-    query.append("languages", language);
+    query.append("requiredLanguages", language);
   }
   const response = await fetch(`/api/shifts/${shiftId}/suggestions?${query}`);
   if (!response.ok) throw new Error(await response.text());
   return response.json();
-}
-
-/** "1 open spot", "3 open spots" */
-function openSpots(count: number) {
-  return `${count} open ${count === 1 ? "spot" : "spots"}`;
 }
 
 /** Sends a JSON change to the assignments API */
@@ -153,13 +142,12 @@ export function useShiftAssignments({
 
   /**
    * Fills up to `spots` empty rows with the best-ranked volunteers for
-   * `shift`, placed and selected as `place` does, so an admin checks them
-   * before assigning. Volunteers already placed are skipped. Says so when
+   * `shift`, as `place` does, skipping anyone already placed. Says so when
    * fewer are eligible than there are rows. The tab keeps volunteers from
    * being placed by hand meanwhile (see `suggesting`).
    */
   async function autoAssign(
-    shift: SuggestionShift,
+    shift: Omit<RankingShift, "id">,
     volunteers: VolunteerOption[],
     spots: number,
   ) {
@@ -189,31 +177,27 @@ export function useShiftAssignments({
         return next;
       });
 
-      const options = {
-        id: "auto-assign",
-        description: "Review them, then assign.",
+      const toastOptions = {
+        id: AUTO_ASSIGN_TOAST,
+        description: found.length
+          ? "Review them, then assign."
+          : "You can still add anyone from the search.",
       };
       if (found.length === spots) {
-        toast.success(`${volunteerCount(found.length)} placed`, options);
-      } else if (found.length) {
-        toast.warning(
-          `Only ${found.length} eligible for ${openSpots(spots)}`,
-          options,
-        );
+        toast.success(`${volunteerCount(found.length)} placed`, toastOptions);
       } else {
         const others = active.length + placed.length > 0;
         toast.warning(
-          `No ${others ? "more " : ""}eligible volunteers for this shift`,
-          {
-            id: "auto-assign",
-            description: "You can still add anyone from the search.",
-          },
+          found.length
+            ? `Only ${found.length} eligible for ${spots} open ${spots === 1 ? "spot" : "spots"}`
+            : `No ${others ? "more " : ""}eligible volunteers for this shift`,
+          toastOptions,
         );
       }
     } catch (err) {
       console.error(err);
       toast.error("Couldn't suggest volunteers", {
-        id: "auto-assign",
+        id: AUTO_ASSIGN_TOAST,
         description: "Try again.",
       });
     } finally {

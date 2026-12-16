@@ -7,22 +7,12 @@ import { availabilityRanges, isCovered } from "@/lib/ranking/availability";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
 
-/**
- * Statuses that hold one of a shift's spots: assigned (offer not sent yet),
- * offered and awaiting a reply, or accepted. A shift's preferred number of
- * volunteers can't go below how many it has.
- */
-export const ACTIVE_STATUSES = [
-  "ASSIGNED",
-  "PENDING",
-  "ACCEPTED",
-] as const satisfies AssignmentStatus[];
-
-export type ActiveStatus = (typeof ACTIVE_STATUSES)[number];
-
-export function isActive(status: AssignmentStatus): status is ActiveStatus {
-  return (ACTIVE_STATUSES as readonly AssignmentStatus[]).includes(status);
-}
+// In their own module so the ranking can use them without importing this one
+export {
+  ACTIVE_STATUSES,
+  isActive,
+  type ActiveStatus,
+} from "@/lib/assignment-status";
 
 /**
  * Statuses the shift popup lists, in the order its status menu offers them.
@@ -166,7 +156,7 @@ export function fitCheckFor(shift: {
   end: Date;
   allDay: boolean;
 }) {
-  // The same check the ranking makes (none for an all-day shift)
+  // The same check the ranking makes
   const ranges = availabilityRanges(
     { startTime: shift.start, endTime: shift.end, allDay: shift.allDay },
     RANKING_CONFIG.timeZone,

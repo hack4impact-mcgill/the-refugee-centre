@@ -9,11 +9,9 @@ import { isSignedIn, unauthorized } from "@/lib/supabase/server";
 const NOT_FOUND = { error: "Shift not found" };
 
 /**
- * Suggests up to `?limit=` volunteers for the shift's open spots, best first
- * (`Suggestions`). They're ranked for the shift as the query describes it
- * (`start`, `end`, `allDay`, `positionId` and each required language in
- * `languages`), so unsaved edits count. Fewer come back when fewer are
- * eligible.
+ * Suggests volunteers for the shift's open spots (`Suggestions`), ranked for
+ * the shift as the query describes it (`suggestionsQuerySchema`). Fewer than
+ * `limit` come back when fewer are eligible.
  */
 export async function GET(
   request: NextRequest,
@@ -29,7 +27,7 @@ export async function GET(
   const params = request.nextUrl.searchParams;
   const query = suggestionsQuerySchema.safeParse({
     ...Object.fromEntries(params),
-    languages: params.getAll("languages"),
+    requiredLanguages: params.getAll("requiredLanguages"),
   });
   if (!query.success) {
     return Response.json(
@@ -38,18 +36,8 @@ export async function GET(
     );
   }
 
-  const { limit, start, end, allDay, positionId, languages } = query.data;
-  const volunteerIds = await getSuggestedVolunteerIds(
-    id,
-    {
-      startTime: start,
-      endTime: end,
-      allDay,
-      positionId,
-      requiredLanguages: languages,
-    },
-    limit,
-  );
+  const { limit, ...shift } = query.data;
+  const volunteerIds = await getSuggestedVolunteerIds(id, shift, limit);
   if (!volunteerIds) return Response.json(NOT_FOUND, { status: 404 });
   return Response.json({ volunteerIds } satisfies Suggestions);
 }

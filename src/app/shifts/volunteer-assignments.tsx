@@ -204,14 +204,13 @@ export default function VolunteerAssignments({
     0,
     draft.volunteersNeeded - active.length - placed.length,
   );
-  // Why auto-assign can't run, if it can't
+  // Why auto-assign can't run, if it can't. A saved shift always has a
+  // position: the picker can't clear it.
   const autoAssignBlocker = draft.isNew
     ? "Create the shift first"
-    : !draft.position
-      ? "Pick a position first"
-      : emptyRows <= 0
-        ? "Every row is filled"
-        : null;
+    : emptyRows <= 0
+      ? "Every row is filled"
+      : null;
 
   // Includes rows still animating out
   const emptyRowList = useEmptyRows(emptyRows, draft.volunteersNeeded);
@@ -443,7 +442,6 @@ export default function VolunteerAssignments({
           )}
         </div>
 
-        {/* Fills the empty rows with the best-ranked volunteers, to check before assigning */}
         <button
           type="button"
           disabled={disabled || autoAssignBlocker !== null}
@@ -454,13 +452,13 @@ export default function VolunteerAssignments({
             (suggesting ? "Finding volunteers…" : "Auto-assign volunteers")
           }
           onClick={() => {
-            if (!draft.position) return;
+            if (!position) return;
             state.autoAssign(
               {
-                start,
-                end,
+                startTime: start,
+                endTime: end,
                 allDay,
-                positionId: draft.position.id,
+                positionId: position.id,
                 requiredLanguages,
               },
               volunteers,

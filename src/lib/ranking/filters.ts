@@ -1,4 +1,4 @@
-import { isActive } from "@/lib/assignments";
+import { isActive } from "@/lib/assignment-status";
 import { availabilityRanges, isCovered } from "./availability";
 import type { RankingConfig } from "./config";
 import { isSameWeek } from "./time";
@@ -22,8 +22,8 @@ export function isEligible(
   shift: RankingShift,
   config: RankingConfig,
 ) {
-  // Holding a spot elsewhere: assigned (offer not sent yet), offered, or
-  // accepted. Any of them can clash with this shift or fill the week.
+  // A spot held elsewhere, offered or not, can clash with this shift or fill
+  // the week.
   const active = assignments.filter(({ status }) => isActive(status));
 
   const isApproved = volunteer.positionIds.includes(shift.positionId);
