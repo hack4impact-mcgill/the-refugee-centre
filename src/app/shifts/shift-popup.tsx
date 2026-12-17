@@ -182,10 +182,9 @@ export default function ShiftPopup({
     onSaved: onAssignmentsSaved,
   });
   const assigned = assignments.active.length;
-  // The Volunteers tab's main button assigns once volunteers placed in rows
-  // are selected, and saves the shift otherwise.
-  const assigning =
-    tab === "volunteers" && assignments.selectedPlaced.length > 0;
+  // The Volunteers tab's main button assigns once volunteers are placed in
+  // rows, and saves the shift otherwise.
+  const assigning = tab === "volunteers" && assignments.placed.length > 0;
 
   // The rows animate themselves (empty-row.tsx)
   function changeVolunteersNeeded(volunteersNeeded: number) {
@@ -629,7 +628,7 @@ export default function ShiftPopup({
                 >
                   {assignments.pending === "assign"
                     ? "Assigning…"
-                    : `Assign ${volunteerCount(assignments.selectedPlaced.length)}`}
+                    : `Assign ${volunteerCount(assignments.placed.length)}`}
                 </button>
               ) : (
                 /* Disabled until the shift has a position, as in the design */
