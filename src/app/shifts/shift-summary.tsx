@@ -1,6 +1,12 @@
 "use client";
 
-import type { ReactNode, Ref } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import {
   BsArrowRepeat,
   BsCardText,
@@ -130,18 +136,35 @@ export default function ShiftSummary({
 }) {
   const repeat = repeatOf(draft.recurrence);
   const openSpots = draft.volunteersNeeded - assignments.active.length;
+  const header = useRef<HTMLDivElement>(null);
+  const buttons = useRef<HTMLDivElement>(null);
+  const [buttonsAbove, setButtonsAbove] = useState(false);
+
+  useLayoutEffect(() => {
+    const headerRow = header.current;
+    const buttonRow = buttons.current;
+    if (!headerRow || !buttonRow) return;
+    const measure = () =>
+      setButtonsAbove(headerRow.offsetHeight > buttonRow.offsetHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(headerRow);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <div className="flex min-h-0 flex-col gap-1 p-3">
+    <div
+      className={`flex min-h-0 flex-col gap-1 px-4 pb-5 ${buttonsAbove ? "pt-4" : "pt-5"}`}
+    >
       {/* The title shares the buttons' row (28px line + 2px either side = the
           32px buttons), widening the popup if it needs to. If it's too long
           for that even at the popup's widest, the buttons go on a row above
           it (wrap-reverse). Longer still, it wraps; it's never cut short. */}
-      <div className="flex shrink-0 flex-wrap-reverse gap-x-8">
+      <div ref={header} className="flex shrink-0 flex-wrap-reverse gap-x-8">
         <h2 className="max-w-full min-w-0 px-1 py-0.5 text-h5 font-normal! text-balance wrap-break-word text-navy-900">
           {titleOf(draft)}
         </h2>
-        <div className="ml-auto flex shrink-0 gap-1">
+        <div ref={buttons} className="ml-auto flex shrink-0 gap-1">
           <button
             ref={editButtonRef}
             type="button"
