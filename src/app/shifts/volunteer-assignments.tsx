@@ -124,7 +124,10 @@ function VolunteerRow({
       <div className="flex min-w-0 items-center gap-2.5">
         <Avatar
           className={`text-sandstone-900 ${
-            status ? STATUS_STYLES[status].avatar : "bg-sandstone-400"
+            status
+              ? STATUS_STYLES[status].avatar
+              : // Placed, not assigned yet: hasn't taken the spot
+                "bg-sandstone-400 motion-safe:animate-tentative motion-reduce:opacity-75"
           }`}
         >
           {initialsOf(name)}
