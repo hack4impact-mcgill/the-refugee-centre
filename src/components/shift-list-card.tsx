@@ -1,8 +1,13 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BsBoxArrowUpRight } from "react-icons/bs";
-import type { Attendance, ShiftLocation } from "@/generated/prisma/enums";
+import type {
+  AssignmentStatus,
+  Attendance,
+  ShiftLocation,
+} from "@/generated/prisma/enums";
 import {
+  assignmentStatusLabel,
   formatShiftDay,
   formatShiftTimes,
   historyStatusLabel,
@@ -22,73 +27,93 @@ export type ShiftListItem = {
 };
 
 /**
- * A box listing the first few shifts of a longer list, e.g. a volunteer's or a
- * position's Upcoming shifts or History. The whole box links to `href`, the
- * full list; the rows' own links (Open in calendar) still work on their own.
- * `total` is how many shifts the full list holds, so the box can say when it
- * shows only some of them.
+ * Makes a `ShiftListCard` a preview of a longer list: the whole box links to
+ * `href`, the full list, and says when it shows only some of its shifts.
  */
-export default function ShiftListCard({
-  title,
-  href,
-  shown,
-  total,
-  noun,
-  linkPlacement,
-  empty,
-  children,
-}: {
-  title: string;
+export type ShiftListCardLink = {
   href: string;
-  /** How many rows `children` holds */
+  /** How many rows the box shows, of its `total` */
   shown: number;
-  total: number;
   /** What the rows are, for the View all link, e.g. "upcoming shifts" */
   noun: string;
   /** Beside the heading (History) or below the rows (Upcoming shifts) */
-  linkPlacement: "header" | "footer";
+  placement: "header" | "footer";
+};
+
+/**
+ * A box listing shifts, e.g. a volunteer's or a position's Upcoming shifts or
+ * History. With `link` it previews a longer list, and the whole box links to
+ * it; the rows' own links (Open in calendar) still work on their own. `total`
+ * is how many shifts the list holds.
+ */
+export default function ShiftListCard({
+  id,
+  title,
+  description,
+  summary,
+  total,
+  empty,
+  link,
+  children,
+}: {
+  /** The box's anchor, for links to it */
+  id?: string;
+  title: string;
+  /** A line under the heading saying what the box lists */
+  description?: string;
+  /** Under the description, e.g. how many shifts have each status */
+  summary?: ReactNode;
+  total: number;
   /** Shown instead of the rows when there are none */
   empty: string;
+  link?: ShiftListCardLink;
   /** `UpcomingShiftRow`s or `PastShiftRow`s */
   children: ReactNode;
 }) {
-  const hidden = total - shown;
-  const viewAll = (
+  const hidden = link ? total - link.shown : 0;
+  const viewAll = link && (
     <Link
-      href={href}
+      href={link.href}
       // Stretched over the whole box, so clicking anywhere in it opens the
       // full list.
       className="shrink-0 rounded text-body2 text-navy-600 outline-none group-hover/card:text-navy-900 group-hover/card:underline after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-navy-700"
     >
-      {hidden > 0 ? `View all ${total} ${noun}` : `View all ${noun}`}
+      {hidden > 0 ? `View all ${total} ${link.noun}` : `View all ${link.noun}`}
     </Link>
   );
 
   return (
     <section
+      id={id}
       aria-label={title}
-      className="group/card relative flex flex-col gap-2 rounded-lg border border-sandstone-300 bg-white p-4.5 transition-colors hover:border-sandstone-500"
+      className={`group/card relative flex scroll-mt-6 flex-col gap-2 rounded-lg border border-sandstone-300 bg-white p-4.5 ${link ? "transition-colors hover:border-sandstone-500" : ""}`}
     >
-      <div className="flex items-center gap-2">
-        <h3 className="text-h6 text-navy-900">{title}</h3>
-        <span className="flex-1 text-body2 text-navy-600">{total}</span>
-        {linkPlacement === "header" && viewAll}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-2">
+          <h3 className="text-h6 text-navy-900">{title}</h3>
+          <span className="flex-1 text-body2 text-navy-600">{total}</span>
+          {link?.placement === "header" && viewAll}
+        </div>
+        {description && (
+          <p className="text-body2 text-navy-600">{description}</p>
+        )}
+        {summary}
       </div>
-      {shown === 0 ? (
+      {total === 0 ? (
         <p className="border-t border-sandstone-300 pt-3 text-body2 text-sandstone-600">
           {empty}
         </p>
       ) : (
         <ul className="flex flex-col">{children}</ul>
       )}
-      {(linkPlacement === "footer" || hidden > 0) && (
+      {link && (link.placement === "footer" || hidden > 0) && (
         <div className="flex items-center gap-3 px-2.5 pt-1">
           {hidden > 0 && (
             <span className="text-body2 text-navy-600">
-              Showing {shown} of {total}
+              Showing {link.shown} of {total}
             </span>
           )}
-          {linkPlacement === "footer" && viewAll}
+          {link.placement === "footer" && viewAll}
         </div>
       )}
     </section>
@@ -209,6 +234,60 @@ export function UpcomingStatusBadge({ status }: { status: UpcomingStatus }) {
     <Badge className={UPCOMING_STATUS_BADGE_CLASSES[status]}>
       {UPCOMING_STATUS_LABELS[status]}
     </Badge>
+  );
+}
+
+const NOT_ACCEPTED_BADGE_CLASSES: Record<
+  Exclude<AssignmentStatus, "ACCEPTED">,
+  string
+> = {
+  PENDING: "border-sandstone-500 bg-sandstone-200 text-sandstone-800",
+  REJECTED: "border-orange-400 bg-orange-200 text-orange-800",
+  EXPIRED: "border-sandstone-500 bg-sandstone-200 text-sandstone-800",
+  WITHDRAWN: "border-sandstone-500 bg-sandstone-200 text-sandstone-800",
+  CANCELLED_BY_VOLUNTEER: "border-red-400 bg-red-200 text-red-700",
+  // Dashed, like an empty slot: no offer ever reached the volunteer.
+  ASSIGNED:
+    "border-dashed border-sandstone-500 bg-sandstone-100 text-sandstone-800",
+};
+
+/**
+ * How a past offer ended: an accepted shift's attendance ("SHOWED UP"), why
+ * it wasn't accepted ("DECLINED"), or that it was never sent ("NEVER SENT").
+ */
+export function OfferOutcomeBadge({
+  status,
+  attendance,
+}: {
+  status: AssignmentStatus;
+  attendance: Attendance;
+}) {
+  if (status === "ACCEPTED") return <AttendanceBadge attendance={attendance} />;
+  return (
+    <Badge className={NOT_ACCEPTED_BADGE_CLASSES[status]}>
+      {assignmentStatusLabel(status, attendance)}
+    </Badge>
+  );
+}
+
+/** How many shifts have each status, e.g. "3 Showed Up", as tags. */
+export function StatusCounts({
+  counts,
+}: {
+  counts: { label: string; count: number }[];
+}) {
+  if (counts.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-1.5">
+      {counts.map(({ label, count }) => (
+        <li
+          key={label}
+          className="rounded-[10px] bg-navy-200 px-2 py-0.75 text-[11px] whitespace-nowrap text-navy-700"
+        >
+          {count} {label}
+        </li>
+      ))}
+    </ul>
   );
 }
 

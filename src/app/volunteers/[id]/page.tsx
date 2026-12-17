@@ -189,12 +189,14 @@ export default async function VolunteerProfilePage({
           <div className="flex w-full min-w-0 flex-1 flex-col gap-4">
             <ShiftListCard
               title="Upcoming shifts"
-              href={shiftHistoryHref(volunteer.id, "upcoming")}
-              shown={upcoming.shifts.length}
               total={upcoming.total}
-              noun="upcoming shifts"
-              linkPlacement="footer"
               empty="No shifts coming up."
+              link={{
+                href: shiftHistoryHref(volunteer.id, "upcoming"),
+                shown: upcoming.shifts.length,
+                noun: "upcoming shifts",
+                placement: "footer",
+              }}
             >
               {upcoming.shifts.map((shift) => (
                 <UpcomingShiftRow
@@ -211,12 +213,14 @@ export default async function VolunteerProfilePage({
 
             <ShiftListCard
               title="History"
-              href={shiftHistoryHref(volunteer.id, "past-accepted")}
-              shown={history.shifts.length}
               total={history.total}
-              noun="past shifts"
-              linkPlacement="header"
               empty="No accepted shifts have started yet."
+              link={{
+                href: shiftHistoryHref(volunteer.id, "past-accepted"),
+                shown: history.shifts.length,
+                noun: "past shifts",
+                placement: "header",
+              }}
             >
               {history.shifts.map((shift) => (
                 <PastShiftRow

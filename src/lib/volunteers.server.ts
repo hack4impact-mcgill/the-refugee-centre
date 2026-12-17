@@ -11,15 +11,16 @@ import { getPositionOptions } from "@/lib/positions.server";
 import { prisma } from "@/lib/prisma";
 import {
   ACCEPTED_HISTORY_LABELS,
+  assignmentStatusLabel,
   attendedHours,
   historyStatusLabel,
   needsAttendance,
-  NOT_ACCEPTED_HISTORY_LABELS,
   type ShiftHistoryRow,
   type UpcomingShiftRow,
   UPCOMING_STATUS_LABELS,
   UPCOMING_STATUSES,
   type UpcomingStatus,
+  VOLUNTEER_NOT_ACCEPTED_LABELS,
   wasOffered,
 } from "@/lib/shift-history";
 import { isSignedIn } from "@/lib/supabase/server";
@@ -170,46 +171,58 @@ export async function getVolunteerProfile(
   return volunteer && toRecord(volunteer, countsOf);
 }
 
-export type ShiftHistoryEntry = {
+/**
+ * One shift on a volunteer's shift history page: an offer, or (ASSIGNED) a
+ * shift that started before their offer was sent.
+ */
+export type ShiftHistoryEntry<S extends AssignmentStatus = AssignmentStatus> = {
   shiftId: string;
   /** The shift's position, which is also its title */
   position: string;
   startTime: Date;
   endTime: Date;
   allDay: boolean;
-  respondedAt: Date | null;
+  location: ShiftLocation;
+  status: S;
+  attendance: Attendance;
   /** Null unless the volunteer attended. */
   hours: number | null;
 };
 
-export type ShiftHistorySection = {
-  /**
-   * "Accepted" or "Awaiting reply" for upcoming shifts, and a History page
-   * status label, e.g. "Showed Up", for the rest.
-   */
-  label: string;
-  shifts: ShiftHistoryEntry[];
+/** How many of a group's shifts have one status label, e.g. "Showed Up". */
+export type StatusCount = { label: string; count: number };
+
+/** One of the shift history page's groups. */
+export type ShiftHistoryGroup<S extends AssignmentStatus = AssignmentStatus> = {
+  shifts: ShiftHistoryEntry<S>[];
+  /** Per status label, in display order. Labels with no shifts are left out. */
+  counts: StatusCount[];
 };
 
 export type VolunteerShiftHistory = {
+  id: string;
   name: string;
   /** Shifts that haven't started, accepted or awaiting a reply. */
-  upcoming: ShiftHistorySection[];
-  /** Accepted shifts that have started, by attendance. */
-  accepted: ShiftHistorySection[];
-  /** Offers the volunteer didn't accept, by how they ended. */
-  notAccepted: ShiftHistorySection[];
+  upcoming: ShiftHistoryGroup<UpcomingStatus>;
+  /** Accepted shifts that have started, labelled by attendance. */
+  accepted: ShiftHistoryGroup<"ACCEPTED">;
+  /**
+   * Offers the volunteer didn't accept, labelled by how they ended, and shifts
+   * that started before their offer was sent ("Never sent").
+   */
+  notAccepted: ShiftHistoryGroup<Exclude<AssignmentStatus, "ACCEPTED">>;
 };
 
 /**
- * Every shift a volunteer was offered, in three groups. Assignments whose
- * offer hasn't been sent yet (ASSIGNED) are left out. Shifts that haven't
+ * Every shift a volunteer was offered, in three groups. Shifts that haven't
  * started are Upcoming while accepted or awaiting a reply; the rest are labelled
  * as on the History page. A pending offer for a shift that has started counts
- * as not accepted, since the shift went ahead without a reply. Empty sections
- * are left out. Upcoming sections list the soonest shift first, and the rest the
- * most recent first. Returns null when there is no such volunteer. Redirects
- * signed-out users to /login.
+ * as not accepted, since the shift went ahead without a reply. An assignment
+ * whose offer hasn't been sent (ASSIGNED) is left out until its shift starts,
+ * as staff may still send it; after that it is Not accepted, "Never sent", so a
+ * forgotten offer shows. Upcoming lists the soonest shift first, and the other
+ * groups the most recent first. Returns null when there is no such volunteer.
+ * Redirects signed-out users to /login.
  */
 export async function getVolunteerShiftHistory(
   volunteerId: string,
@@ -220,13 +233,13 @@ export async function getVolunteerShiftHistory(
   const volunteer = await prisma.volunteer.findUnique({
     where: { id: volunteerId },
     select: {
+      id: true,
       name: true,
       assignments: {
         orderBy: { shift: { startTime: "desc" } },
         select: {
           status: true,
           attendance: true,
-          respondedAt: true,
           shift: {
             select: {
               id: true,
@@ -234,6 +247,7 @@ export async function getVolunteerShiftHistory(
               startTime: true,
               endTime: true,
               allDay: true,
+              location: true,
             },
           },
         },
@@ -243,57 +257,70 @@ export async function getVolunteerShiftHistory(
   if (!volunteer) return null;
 
   const now = new Date();
-  const upcomingByLabel = new Map<string, ShiftHistoryEntry[]>();
-  const byLabel = new Map<string, ShiftHistoryEntry[]>();
-  for (const {
-    status,
-    attendance,
-    respondedAt,
-    shift,
-  } of volunteer.assignments.filter(wasOffered)) {
-    const entry: ShiftHistoryEntry = {
+  const upcoming: ShiftHistoryEntry<UpcomingStatus>[] = [];
+  const accepted: ShiftHistoryEntry<"ACCEPTED">[] = [];
+  const notAccepted: ShiftHistoryEntry<
+    Exclude<AssignmentStatus, "ACCEPTED">
+  >[] = [];
+  for (const { status, attendance, shift } of volunteer.assignments) {
+    const entryWith = <S extends AssignmentStatus>(
+      status: S,
+    ): ShiftHistoryEntry<S> => ({
       shiftId: shift.id,
       position: shift.position.name,
       startTime: shift.startTime,
       endTime: shift.endTime,
       allDay: shift.allDay,
-      respondedAt,
+      location: shift.location,
+      status,
+      attendance,
       hours: attendedHours(shift, attendance),
-    };
-    if (
+    });
+    if (status === "ASSIGNED") {
+      // Not sent yet: hidden while staff can still send it.
+      if (shift.startTime <= now) notAccepted.push(entryWith(status));
+    } else if (
       (status === "ACCEPTED" || status === "PENDING") &&
       shift.startTime > now
     ) {
       // Assignments come newest first, so unshifting puts the soonest first.
-      const label = UPCOMING_STATUS_LABELS[status];
-      const shifts = upcomingByLabel.get(label) ?? [];
-      shifts.unshift(entry);
-      upcomingByLabel.set(label, shifts);
-      continue;
+      upcoming.unshift(entryWith(status));
+    } else if (status === "ACCEPTED") {
+      accepted.push(entryWith(status));
+    } else {
+      notAccepted.push(entryWith(status));
     }
-    const label = historyStatusLabel(status, attendance);
-    const shifts = byLabel.get(label) ?? [];
-    shifts.push(entry);
-    byLabel.set(label, shifts);
   }
 
-  const sectionsFor = (
-    sectionsByLabel: Map<string, ShiftHistoryEntry[]>,
+  /** The group, with how many of its shifts have each of `labels` */
+  const groupOf = <S extends AssignmentStatus>(
+    shifts: ShiftHistoryEntry<S>[],
+    labelOf: (shift: ShiftHistoryEntry<S>) => string,
     labels: readonly string[],
-  ) =>
-    labels.flatMap((label) => {
-      const shifts = sectionsByLabel.get(label);
-      return shifts ? [{ label, shifts }] : [];
-    });
+  ): ShiftHistoryGroup<S> => ({
+    shifts,
+    counts: labels.flatMap((label) => {
+      const count = shifts.filter((shift) => labelOf(shift) === label).length;
+      return count > 0 ? [{ label, count }] : [];
+    }),
+  });
+  const historyLabelOf = (shift: ShiftHistoryEntry) =>
+    assignmentStatusLabel(shift.status, shift.attendance);
 
   return {
+    id: volunteer.id,
     name: volunteer.name,
-    upcoming: sectionsFor(
-      upcomingByLabel,
+    upcoming: groupOf(
+      upcoming,
+      (shift) => UPCOMING_STATUS_LABELS[shift.status],
       Object.values(UPCOMING_STATUS_LABELS),
     ),
-    accepted: sectionsFor(byLabel, ACCEPTED_HISTORY_LABELS),
-    notAccepted: sectionsFor(byLabel, NOT_ACCEPTED_HISTORY_LABELS),
+    accepted: groupOf(accepted, historyLabelOf, ACCEPTED_HISTORY_LABELS),
+    notAccepted: groupOf(
+      notAccepted,
+      historyLabelOf,
+      VOLUNTEER_NOT_ACCEPTED_LABELS,
+    ),
   };
 }
 

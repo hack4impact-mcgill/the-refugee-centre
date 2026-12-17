@@ -132,6 +132,32 @@ export function historyStatusLabel(
     : STATUS_LABELS[status];
 }
 
+/**
+ * A volunteer placed on a shift that started before their offer was sent
+ * (still ASSIGNED). Only their shift history page lists these: they aren't
+ * offers, so they stay out of the History page and every count.
+ */
+export const NEVER_SENT_LABEL = "Never sent";
+
+/**
+ * The labels of a volunteer's shift history page's Not accepted group, in
+ * display order: offers they didn't accept, then offers never sent.
+ */
+export const VOLUNTEER_NOT_ACCEPTED_LABELS = [
+  ...NOT_ACCEPTED_HISTORY_LABELS,
+  NEVER_SENT_LABEL,
+];
+
+/** As `historyStatusLabel`, but an offer never sent reads "Never sent". */
+export function assignmentStatusLabel(
+  status: AssignmentStatus,
+  attendance: Attendance,
+) {
+  return status === "ASSIGNED"
+    ? NEVER_SENT_LABEL
+    : historyStatusLabel(status, attendance);
+}
+
 /** What an all-day shift counts as, per day, until real hours are recorded. */
 const ALL_DAY_SHIFT_HOURS = 8;
 
