@@ -7,6 +7,8 @@ import {
   formatShiftTimes,
   historyStatusLabel,
   shiftDateParts,
+  UPCOMING_STATUS_LABELS,
+  type UpcomingStatus,
 } from "@/lib/shift-history";
 import { shiftCalendarHref } from "@/lib/shifts";
 
@@ -127,15 +129,18 @@ function ShiftDateBlock({ startTime }: { startTime: Date }) {
 /**
  * A shift that hasn't started, as a block: its day, its times and location,
  * then `children` below (e.g. the position, or the volunteers on it). `tag`
- * follows the times, e.g. how the shift repeats.
+ * follows the times, e.g. how the shift repeats. `status` sits before the
+ * calendar link, e.g. an `UpcomingStatusBadge`.
  */
 export function UpcomingShiftRow({
   shift,
   tag,
+  status,
   children,
 }: {
   shift: ShiftListItem;
   tag?: ReactNode;
+  status?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -152,8 +157,28 @@ export function UpcomingShiftRow({
           {children}
         </div>
       </div>
-      <OpenInCalendarLink shift={shift} />
+      <div className="flex shrink-0 items-center gap-2">
+        {status}
+        <OpenInCalendarLink shift={shift} />
+      </div>
     </li>
+  );
+}
+
+/** A small uppercase label, coloured by `className` (its tone). */
+function Badge({
+  className,
+  children,
+}: {
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={`rounded border px-1 py-0.5 text-[11px] leading-none tracking-[0.05em] whitespace-nowrap uppercase ${className}`}
+    >
+      {children}
+    </span>
   );
 }
 
@@ -167,11 +192,23 @@ const ATTENDANCE_BADGE_CLASSES: Record<Attendance, string> = {
 /** An accepted shift's attendance, e.g. "SHOWED UP" in green. */
 export function AttendanceBadge({ attendance }: { attendance: Attendance }) {
   return (
-    <span
-      className={`rounded border px-1 py-0.5 text-[11px] leading-none tracking-[0.05em] whitespace-nowrap uppercase ${ATTENDANCE_BADGE_CLASSES[attendance]}`}
-    >
+    <Badge className={ATTENDANCE_BADGE_CLASSES[attendance]}>
       {historyStatusLabel("ACCEPTED", attendance)}
-    </span>
+    </Badge>
+  );
+}
+
+const UPCOMING_STATUS_BADGE_CLASSES: Record<UpcomingStatus, string> = {
+  ACCEPTED: "border-green-400 bg-green-200 text-green-700",
+  PENDING: "border-yellow-500 bg-yellow-200 text-yellow-900",
+};
+
+/** Where an upcoming offer stands: "ACCEPTED" or "AWAITING REPLY". */
+export function UpcomingStatusBadge({ status }: { status: UpcomingStatus }) {
+  return (
+    <Badge className={UPCOMING_STATUS_BADGE_CLASSES[status]}>
+      {UPCOMING_STATUS_LABELS[status]}
+    </Badge>
   );
 }
 

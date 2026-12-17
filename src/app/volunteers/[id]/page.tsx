@@ -9,6 +9,7 @@ import ShiftListCard, {
   AttendanceBadge,
   PastShiftRow,
   UpcomingShiftRow,
+  UpcomingStatusBadge,
 } from "@/components/shift-list-card";
 import { DayOfWeek } from "@/generated/prisma/enums";
 import { phoneCountry } from "@/lib/phone";
@@ -193,10 +194,14 @@ export default async function VolunteerProfilePage({
               total={upcoming.total}
               noun="upcoming shifts"
               linkPlacement="footer"
-              empty="No accepted shifts coming up."
+              empty="No shifts coming up."
             >
               {upcoming.shifts.map((shift) => (
-                <UpcomingShiftRow key={shift.shiftId} shift={shift}>
+                <UpcomingShiftRow
+                  key={shift.shiftId}
+                  shift={shift}
+                  status={<UpcomingStatusBadge status={shift.status} />}
+                >
                   <span className="truncate text-body2 font-bold text-navy-900">
                     {shift.position}
                   </span>

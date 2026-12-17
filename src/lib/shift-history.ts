@@ -68,6 +68,17 @@ const STATUS_LABELS: Record<Exclude<OfferStatus, "ACCEPTED">, string> = {
   CANCELLED_BY_VOLUNTEER: "Cancelled",
 };
 
+/** The statuses of a volunteer's offers for shifts that haven't started. */
+export const UPCOMING_STATUSES = ["ACCEPTED", "PENDING"] as const;
+
+export type UpcomingStatus = (typeof UPCOMING_STATUSES)[number];
+
+/** How an upcoming offer is described, in display order. */
+export const UPCOMING_STATUS_LABELS: Record<UpcomingStatus, string> = {
+  ACCEPTED: "Accepted",
+  PENDING: "Awaiting reply",
+};
+
 /**
  * Whether the volunteer accepted the shift but their attendance hasn't been
  * marked ("Not Marked"). Offers that weren't accepted are also stored as

@@ -17,6 +17,9 @@ import {
   NOT_ACCEPTED_HISTORY_LABELS,
   type ShiftHistoryRow,
   type UpcomingShiftRow,
+  UPCOMING_STATUS_LABELS,
+  UPCOMING_STATUSES,
+  type UpcomingStatus,
   wasOffered,
 } from "@/lib/shift-history";
 import { isSignedIn } from "@/lib/supabase/server";
@@ -198,12 +201,6 @@ export type VolunteerShiftHistory = {
   notAccepted: ShiftHistorySection[];
 };
 
-/** The sections of the Upcoming group, by the offer's status. */
-const UPCOMING_LABELS = {
-  ACCEPTED: "Accepted",
-  PENDING: "Awaiting reply",
-} as const;
-
 /**
  * Every shift a volunteer was offered, in three groups. Assignments whose
  * offer hasn't been sent yet (ASSIGNED) are left out. Shifts that haven't
@@ -268,7 +265,7 @@ export async function getVolunteerShiftHistory(
       shift.startTime > now
     ) {
       // Assignments come newest first, so unshifting puts the soonest first.
-      const label = UPCOMING_LABELS[status];
+      const label = UPCOMING_STATUS_LABELS[status];
       const shifts = upcomingByLabel.get(label) ?? [];
       shifts.unshift(entry);
       upcomingByLabel.set(label, shifts);
@@ -291,7 +288,10 @@ export async function getVolunteerShiftHistory(
 
   return {
     name: volunteer.name,
-    upcoming: sectionsFor(upcomingByLabel, Object.values(UPCOMING_LABELS)),
+    upcoming: sectionsFor(
+      upcomingByLabel,
+      Object.values(UPCOMING_STATUS_LABELS),
+    ),
     accepted: sectionsFor(byLabel, ACCEPTED_HISTORY_LABELS),
     notAccepted: sectionsFor(byLabel, NOT_ACCEPTED_HISTORY_LABELS),
   };
@@ -306,6 +306,8 @@ export type ShiftPreviewEntry = {
   endTime: Date;
   allDay: boolean;
   location: ShiftLocation;
+  /** Accepted, or awaiting a reply (only upcoming shifts can be) */
+  status: UpcomingStatus;
   attendance: Attendance;
 };
 
@@ -313,7 +315,7 @@ export type ShiftPreviewEntry = {
 export type ShiftPreview = { shifts: ShiftPreviewEntry[]; total: number };
 
 export type VolunteerShiftPreview = {
-  /** Accepted shifts that haven't started, soonest first. */
+  /** Shifts that haven't started, accepted or awaiting a reply, soonest first. */
   upcoming: ShiftPreview;
   /** Accepted shifts that have started, most recent first. */
   history: ShiftPreview;
@@ -321,9 +323,9 @@ export type VolunteerShiftPreview = {
 
 /**
  * The first `limit` shifts of each of a volunteer's profile boxes, and their
- * totals. Only accepted shifts count: the boxes match the shift history page's
- * "Accepted" upcoming section and its "Past accepted" group. Redirects
- * signed-out users to /login.
+ * totals. The boxes match the shift history page's Upcoming group (accepted or
+ * awaiting a reply) and its "Past accepted" group. Redirects signed-out users
+ * to /login.
  */
 export async function getVolunteerShiftPreview(
   volunteerId: string,
@@ -334,7 +336,7 @@ export async function getVolunteerShiftPreview(
   const now = new Date();
   const upcomingWhere = {
     volunteerId,
-    status: "ACCEPTED",
+    status: { in: [...UPCOMING_STATUSES] },
     shift: { startTime: { gt: now } },
   } satisfies Prisma.ShiftAssignmentWhereInput;
   const historyWhere = {
@@ -343,6 +345,7 @@ export async function getVolunteerShiftPreview(
     shift: { startTime: { lte: now } },
   } satisfies Prisma.ShiftAssignmentWhereInput;
   const select = {
+    status: true,
     attendance: true,
     shift: {
       select: {
@@ -374,6 +377,7 @@ export async function getVolunteerShiftPreview(
   ]);
 
   const toEntry = ({
+    status,
     attendance,
     shift,
   }: (typeof upcoming)[number]): ShiftPreviewEntry => ({
@@ -383,6 +387,8 @@ export async function getVolunteerShiftPreview(
     endTime: shift.endTime,
     allDay: shift.allDay,
     location: shift.location,
+    // Both queries only match these statuses.
+    status: status as UpcomingStatus,
     attendance,
   });
 
