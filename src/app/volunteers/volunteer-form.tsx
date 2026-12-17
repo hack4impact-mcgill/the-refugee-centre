@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BsSaveFill } from "react-icons/bs";
 import { Language } from "@/generated/prisma/enums";
@@ -37,6 +38,10 @@ const LANGUAGE_OPTIONS = Object.values(Language)
 
 const saveButtonClassName =
   "flex h-9.5 shrink-0 cursor-pointer items-center gap-3 rounded-lg bg-navy-900 px-2.5 py-2 text-body1 text-white transition-colors hover:bg-navy-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-700 disabled:cursor-wait disabled:opacity-70";
+
+/** Leaves without saving */
+const cancelLinkClassName =
+  "flex h-9.5 shrink-0 items-center rounded-lg border border-navy-900 px-2.5 py-2 text-body1 text-navy-900 transition-colors hover:bg-navy-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-700";
 
 const inputClassName =
   "w-full max-w-90 rounded border border-sandstone-400 bg-white px-2 py-1.5 text-body2 text-navy-900 outline-none placeholder:text-sandstone-500 focus:border-navy-700 focus:ring-2 focus:ring-navy-300 aria-invalid:border-red-700";
@@ -99,6 +104,9 @@ export default function VolunteerForm({
   volunteer?: VolunteerRecord;
 }) {
   const router = useRouter();
+  // Where saving or cancelling leads: the profile being edited, or the list
+  // when adding a volunteer.
+  const exitHref = volunteer ? `/volunteers/${volunteer.id}` : "/volunteers";
   const [name, setName] = useState(volunteer?.name ?? "");
   const [languages, setLanguages] = useState<Language[]>(
     volunteer?.languages ?? [],
@@ -118,7 +126,7 @@ export default function VolunteerForm({
         : await createVolunteer(prevState, formData);
       if (result.status === "success") {
         toast.success(result.message);
-        router.push(volunteer ? `/volunteers/${volunteer.id}` : "/volunteers");
+        router.push(exitHref);
       }
       return result;
     },
@@ -159,14 +167,19 @@ export default function VolunteerForm({
         <h2 id="volunteer-form-heading" className="truncate text-h5">
           {name.trim() || volunteer?.name || "New volunteer"}
         </h2>
-        <button
-          type="submit"
-          disabled={pending || state.status === "success"}
-          className={saveButtonClassName}
-        >
-          <BsSaveFill aria-hidden className="size-5" />
-          {pending ? "Saving…" : "Save profile"}
-        </button>
+        <div className="flex shrink-0 items-center gap-3">
+          <Link href={exitHref} className={cancelLinkClassName}>
+            Cancel
+          </Link>
+          <button
+            type="submit"
+            disabled={pending || state.status === "success"}
+            className={saveButtonClassName}
+          >
+            <BsSaveFill aria-hidden className="size-5" />
+            {pending ? "Saving…" : "Save profile"}
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-col gap-5 px-8 py-6">
