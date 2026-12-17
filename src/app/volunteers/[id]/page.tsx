@@ -181,7 +181,13 @@ export default async function VolunteerProfilePage({
               </dl>
             </DetailCard>
 
-            <DetailCard title="Availability">
+            <DetailCard
+              title="Availability"
+              link={{
+                href: `/volunteers/${volunteer.id}/availability`,
+                label: "Edit availability",
+              }}
+            >
               <AvailabilitySchedule windows={volunteer.availability} />
             </DetailCard>
           </div>

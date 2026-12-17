@@ -172,6 +172,27 @@ export async function getVolunteerProfile(
 }
 
 /**
+ * One volunteer's name and weekly availability, for their availability page.
+ * Returns null when there is no such volunteer. Redirects signed-out users to
+ * /login.
+ */
+export async function getVolunteerAvailability(
+  volunteerId: string,
+): Promise<Pick<VolunteerRecord, "id" | "name" | "availability"> | null> {
+  if (!(await isSignedIn())) redirect("/login");
+  if (!isVolunteerId(volunteerId)) return null;
+
+  return prisma.volunteer.findUnique({
+    where: { id: volunteerId },
+    select: {
+      id: true,
+      name: true,
+      availability: volunteerSelect.availability,
+    },
+  });
+}
+
+/**
  * One shift on a volunteer's shift history page: an offer, or (ASSIGNED) a
  * shift that started before their offer was sent.
  */
