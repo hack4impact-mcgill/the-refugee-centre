@@ -72,7 +72,7 @@ export default async function VolunteerShiftsPage({
           <ShiftListCard
             id="upcoming"
             title="Upcoming"
-            description="Shifts that haven't started yet, accepted or awaiting a reply."
+            description="Shifts that haven't started yet: accepted, awaiting a reply, or not sent yet."
             summary={<StatusCounts counts={upcoming.counts} />}
             total={upcoming.shifts.length}
             empty="No upcoming shifts."

@@ -226,9 +226,15 @@ export function AttendanceBadge({ attendance }: { attendance: Attendance }) {
 const UPCOMING_STATUS_BADGE_CLASSES: Record<UpcomingStatus, string> = {
   ACCEPTED: "border-green-400 bg-green-200 text-green-700",
   PENDING: "border-yellow-500 bg-yellow-200 text-yellow-900",
+  // Dashed, like an empty slot: the volunteer hasn't been told yet.
+  ASSIGNED:
+    "border-dashed border-sandstone-500 bg-sandstone-100 text-sandstone-800",
 };
 
-/** Where an upcoming offer stands: "ACCEPTED" or "AWAITING REPLY". */
+/**
+ * Where an upcoming shift stands: "ACCEPTED", "AWAITING REPLY", or "NOT SENT"
+ * (the volunteer is on it, but the offer hasn't gone out).
+ */
 export function UpcomingStatusBadge({ status }: { status: UpcomingStatus }) {
   return (
     <Badge className={UPCOMING_STATUS_BADGE_CLASSES[status]}>

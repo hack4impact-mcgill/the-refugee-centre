@@ -202,7 +202,7 @@ export type ShiftHistoryGroup<S extends AssignmentStatus = AssignmentStatus> = {
 export type VolunteerShiftHistory = {
   id: string;
   name: string;
-  /** Shifts that haven't started, accepted or awaiting a reply. */
+  /** Shifts that haven't started: accepted, awaiting a reply, or not sent. */
   upcoming: ShiftHistoryGroup<UpcomingStatus>;
   /** Accepted shifts that have started, labelled by attendance. */
   accepted: ShiftHistoryGroup<"ACCEPTED">;
@@ -214,12 +214,11 @@ export type VolunteerShiftHistory = {
 };
 
 /**
- * Every shift a volunteer was offered, in three groups. Shifts that haven't
- * started are Upcoming while accepted or awaiting a reply; the rest are labelled
- * as on the History page. A pending offer for a shift that has started counts
- * as not accepted, since the shift went ahead without a reply. An assignment
- * whose offer hasn't been sent (ASSIGNED) is left out until its shift starts,
- * as staff may still send it; after that it is Not accepted, "Never sent", so a
+ * Every shift a volunteer is on or was offered, in three groups. Shifts that
+ * haven't started are Upcoming while accepted, awaiting a reply, or not sent
+ * yet (ASSIGNED); the rest are labelled as on the History page. A pending offer
+ * for a shift that has started counts as not accepted, since the shift went
+ * ahead without a reply, and so does one never sent ("Never sent"), so a
  * forgotten offer shows. Upcoming lists the soonest shift first, and the other
  * groups the most recent first. Returns null when there is no such volunteer.
  * Redirects signed-out users to /login.
@@ -276,11 +275,10 @@ export async function getVolunteerShiftHistory(
       attendance,
       hours: attendedHours(shift, attendance),
     });
-    if (status === "ASSIGNED") {
-      // Not sent yet: hidden while staff can still send it.
-      if (shift.startTime <= now) notAccepted.push(entryWith(status));
-    } else if (
-      (status === "ACCEPTED" || status === "PENDING") &&
+    if (
+      (status === "ACCEPTED" ||
+        status === "PENDING" ||
+        status === "ASSIGNED") &&
       shift.startTime > now
     ) {
       // Assignments come newest first, so unshifting puts the soonest first.
@@ -333,7 +331,7 @@ export type ShiftPreviewEntry = {
   endTime: Date;
   allDay: boolean;
   location: ShiftLocation;
-  /** Accepted, or awaiting a reply (only upcoming shifts can be) */
+  /** Accepted, awaiting a reply, or not sent (only upcoming shifts can be) */
   status: UpcomingStatus;
   attendance: Attendance;
 };
@@ -342,7 +340,7 @@ export type ShiftPreviewEntry = {
 export type ShiftPreview = { shifts: ShiftPreviewEntry[]; total: number };
 
 export type VolunteerShiftPreview = {
-  /** Shifts that haven't started, accepted or awaiting a reply, soonest first. */
+  /** Shifts that haven't started (accepted, awaiting a reply, or not sent), soonest first. */
   upcoming: ShiftPreview;
   /** Accepted shifts that have started, most recent first. */
   history: ShiftPreview;
@@ -350,9 +348,9 @@ export type VolunteerShiftPreview = {
 
 /**
  * The first `limit` shifts of each of a volunteer's profile boxes, and their
- * totals. The boxes match the shift history page's Upcoming group (accepted or
- * awaiting a reply) and its "Past accepted" group. Redirects signed-out users
- * to /login.
+ * totals. The boxes match the shift history page's Upcoming group (accepted,
+ * awaiting a reply, or not sent) and its "Past accepted" group. Redirects
+ * signed-out users to /login.
  */
 export async function getVolunteerShiftPreview(
   volunteerId: string,
