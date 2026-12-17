@@ -32,31 +32,33 @@ const iconButtonClassName =
 const pillClassName =
   "flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full border py-0.5 pl-0.5 whitespace-nowrap outline-none transition-[filter] hover:brightness-95 focus-visible:brightness-95";
 
-/** The most placeholder pills drawn while a shift's volunteers load */
-const MAX_SKELETON_PILLS = 8;
-/** Their widths (px), in turn, so they look like names of different lengths */
+/**
+ * The widths (px) of the placeholder pills drawn while a shift's volunteers
+ * load, in turn, so they look like names of different lengths
+ */
 const SKELETON_PILL_WIDTHS = [76, 92, 68, 84, 100, 72, 88, 80];
 
 /**
  * Grey pills, one per volunteer the shift needs, standing in for its
- * volunteers while they load. They're the same height as the real pills, so
- * the popup keeps its size when those arrive, and only appear after a moment,
- * so a quick load doesn't flash them. A band of light sweeps across them
- * (.skeleton-shimmer) to show they're loading.
+ * volunteers and open spots while they load. They're as many and as tall as
+ * the real pills, so the popup keeps its size when those arrive, and only
+ * appear after a moment, so a quick load doesn't flash them. A band of light
+ * sweeps across them (.skeleton-shimmer) to show they're loading.
  */
 function VolunteerPillsSkeleton({ count }: { count: number }) {
-  const pills = Math.min(Math.max(count, 1), MAX_SKELETON_PILLS);
   return (
     <div
       role="status"
       className="flex animate-skeleton-in flex-wrap gap-1.5 pt-1"
     >
       <span className="sr-only">Loading volunteers…</span>
-      {SKELETON_PILL_WIDTHS.slice(0, pills).map((width, i) => (
+      {Array.from({ length: Math.max(count, 1) }, (_, i) => (
         <span
           key={i}
           aria-hidden
-          style={{ width }}
+          style={{
+            width: SKELETON_PILL_WIDTHS[i % SKELETON_PILL_WIDTHS.length],
+          }}
           className="skeleton-shimmer flex h-7 items-center rounded-full bg-sandstone-300 pl-0.75"
         >
           <span className="size-5.5 rounded-full bg-sandstone-400" />
@@ -128,7 +130,6 @@ export default function ShiftSummary({
 }) {
   const repeat = repeatOf(draft.recurrence);
   const openSpots = draft.volunteersNeeded - assignments.active.length;
-  const addLabel = `Add a volunteer (${openSpots} ${openSpots === 1 ? "spot" : "spots"} open)`;
 
   return (
     <div className="flex min-h-0 flex-col gap-1 p-3">
@@ -244,20 +245,20 @@ export default function ShiftSummary({
                     </button>
                   </li>
                 ))}
-                {/* Just one, however many volunteers are missing */}
-                {openSpots > 0 && (
-                  <li className="flex">
+                {/* One per volunteer still missing */}
+                {Array.from({ length: Math.max(openSpots, 0) }, (_, i) => (
+                  <li key={`open-${i}`} className="flex">
                     <button
                       type="button"
                       onClick={() => onOpenVolunteers(EMPTY_ROW)}
-                      aria-label={addLabel}
-                      title={addLabel}
+                      aria-label={`Add a volunteer (open spot ${i + 1} of ${openSpots})`}
+                      title="Add a volunteer"
                       className={`${pillClassName} pr-1.5 ${emptySlotClassName}`}
                     >
                       <EmptySlotIcon />
                     </button>
                   </li>
-                )}
+                ))}
               </ul>
             )}
           </Row>
