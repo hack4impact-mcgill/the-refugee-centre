@@ -175,6 +175,19 @@
       transform: scaleX(0);
     }
   }
+
+  /* A volunteer placed in a row but not assigned yet: faded, breathing */
+  --animate-tentative: tentative 1.6s ease-in-out infinite;
+
+  @keyframes tentative {
+    0%,
+    100% {
+      opacity: 0.6;
+    }
+    50% {
+      opacity: 0.9;
+    }
+  }
 }
 
 body {

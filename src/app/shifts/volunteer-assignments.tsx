@@ -9,13 +9,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import {
-  BsCheckCircleFill,
-  BsInfoCircle,
-  BsPlus,
-  BsPlusCircle,
-  BsSearch,
-} from "react-icons/bs";
+import { BsInfoCircle, BsPlus, BsSearch, BsX } from "react-icons/bs";
 import { FaMagic } from "react-icons/fa";
 import Avatar from "@/components/avatar";
 import StatusMenu from "@/components/status-menu";
@@ -54,8 +48,8 @@ function highlight(row: HTMLElement) {
     if (below > 0) panel.scrollTop += below;
   }
   // An empty row is a button itself. In a volunteer's, its first control: the
-  // status menu, or else the select button. No focus ring, as when the
-  // summary focuses its Edit button.
+  // button covering the row to select it, or else the status menu. No focus
+  // ring, as when the summary focuses its Edit button.
   const isButton = row.matches("button");
   const control = isButton ? row : row.querySelector("button");
   control?.focus({ focusVisible: false, preventScroll: true });
@@ -81,6 +75,7 @@ function VolunteerRow({
   status,
   isSelected,
   onToggle,
+  onUnplace,
   onStatusChange,
   statusDisabled = false,
   highlighted = false,
@@ -90,8 +85,13 @@ function VolunteerRow({
   /** Null for a volunteer placed in the row but not assigned yet */
   status: ShownStatus | null;
   isSelected: boolean;
-  /** Absent when the row can't be selected */
+  /**
+   * Selects a saved volunteer to remove, by clicking their row. Absent when
+   * they can't be.
+   */
   onToggle?: () => void;
+  /** Takes a placed volunteer back out of the row */
+  onUnplace?: () => void;
   onStatusChange?: (status: ShownStatus) => void;
   /** E.g. while a status change is being saved */
   statusDisabled?: boolean;
@@ -101,14 +101,33 @@ function VolunteerRow({
   return (
     <li
       data-highlighted={highlighted || undefined}
-      className={`flex min-h-9 items-center justify-between gap-3 rounded-lg px-2 py-0.5 transition-colors ${
-        isSelected ? "bg-navy-200" : ""
+      className={`relative flex min-h-9 items-center justify-between gap-3 rounded-lg px-2 py-0.5 transition-colors ${
+        // Selecting is only for removing, so the whole row turns red.
+        isSelected
+          ? "bg-red-200 ring-1 ring-red-400 ring-inset"
+          : onToggle
+            ? "has-[>button:hover]:bg-sandstone-200"
+            : ""
       }`}
     >
+      {onToggle && (
+        // Covers the row, under its controls (which come later, so they're
+        // drawn on top without a z-index trapping the status menu's list).
+        <button
+          type="button"
+          aria-pressed={isSelected}
+          aria-label={`${isSelected ? "Deselect" : "Select"} ${name} to remove`}
+          onClick={onToggle}
+          className="absolute inset-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-navy-700"
+        />
+      )}
       <div className="flex min-w-0 items-center gap-2.5">
         <Avatar
           className={`text-sandstone-900 ${
-            status ? STATUS_STYLES[status].avatar : "bg-sandstone-400"
+            status
+              ? STATUS_STYLES[status].avatar
+              : // Placed, not assigned yet: hasn't taken the spot
+                "bg-sandstone-400 motion-safe:animate-tentative motion-reduce:opacity-75"
           }`}
         >
           {initialsOf(name)}
@@ -122,7 +141,8 @@ function VolunteerRow({
           )}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-3">
+      {/* A plain status pill lets clicks through to select the row */}
+      <div className="pointer-events-none relative flex shrink-0 items-center gap-3 [&_[role=menu]]:pointer-events-auto [&_button]:pointer-events-auto">
         {status && onStatusChange && (
           <StatusMenu
             name={name}
@@ -131,19 +151,15 @@ function VolunteerRow({
             onChange={onStatusChange}
           />
         )}
-        {onToggle && (
+        {onUnplace && (
           <button
             type="button"
-            aria-pressed={isSelected}
-            aria-label={`${isSelected ? "Deselect" : "Select"} ${name}`}
-            onClick={onToggle}
+            aria-label={`Take ${name} out of this row`}
+            title="Take out of this row"
+            onClick={onUnplace}
             className="flex size-6 cursor-pointer items-center justify-center rounded-full text-navy-900 transition-colors hover:bg-sandstone-300"
           >
-            {isSelected ? (
-              <BsCheckCircleFill aria-hidden className="size-5" />
-            ) : (
-              <BsPlusCircle aria-hidden className="size-5" />
-            )}
+            <BsX aria-hidden className="size-5" />
           </button>
         )}
       </div>
@@ -474,8 +490,8 @@ export default function VolunteerAssignments({
               name={name}
               languages={languages}
               status={null}
-              isSelected={selected.has(volunteerId)}
-              onToggle={() => state.toggle(volunteerId)}
+              isSelected={false}
+              onUnplace={() => state.unplace(volunteerId)}
             />
           ))}
           {emptyRowList.map(({ key, ...motion }, index) => (
