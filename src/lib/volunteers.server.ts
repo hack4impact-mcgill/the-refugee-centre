@@ -2,7 +2,11 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 import type { Prisma } from "@/generated/prisma/client";
-import type { AssignmentStatus } from "@/generated/prisma/enums";
+import type {
+  AssignmentStatus,
+  Attendance,
+  ShiftLocation,
+} from "@/generated/prisma/enums";
 import { getPositionOptions } from "@/lib/positions.server";
 import { prisma } from "@/lib/prisma";
 import {
@@ -290,6 +294,101 @@ export async function getVolunteerShiftHistory(
     upcoming: sectionsFor(upcomingByLabel, Object.values(UPCOMING_LABELS)),
     accepted: sectionsFor(byLabel, ACCEPTED_HISTORY_LABELS),
     notAccepted: sectionsFor(byLabel, NOT_ACCEPTED_HISTORY_LABELS),
+  };
+}
+
+/** One shift in a profile's Upcoming shifts or History box. */
+export type ShiftPreviewEntry = {
+  shiftId: string;
+  /** The shift's position, which is also its title */
+  position: string;
+  startTime: Date;
+  endTime: Date;
+  allDay: boolean;
+  location: ShiftLocation;
+  attendance: Attendance;
+};
+
+/** The first few shifts of a list, and how many it holds in all. */
+export type ShiftPreview = { shifts: ShiftPreviewEntry[]; total: number };
+
+export type VolunteerShiftPreview = {
+  /** Accepted shifts that haven't started, soonest first. */
+  upcoming: ShiftPreview;
+  /** Accepted shifts that have started, most recent first. */
+  history: ShiftPreview;
+};
+
+/**
+ * The first `limit` shifts of each of a volunteer's profile boxes, and their
+ * totals. Only accepted shifts count: the boxes match the shift history page's
+ * "Accepted" upcoming section and its "Past accepted" group. Redirects
+ * signed-out users to /login.
+ */
+export async function getVolunteerShiftPreview(
+  volunteerId: string,
+  limit: number,
+): Promise<VolunteerShiftPreview> {
+  if (!(await isSignedIn())) redirect("/login");
+
+  const now = new Date();
+  const upcomingWhere = {
+    volunteerId,
+    status: "ACCEPTED",
+    shift: { startTime: { gt: now } },
+  } satisfies Prisma.ShiftAssignmentWhereInput;
+  const historyWhere = {
+    volunteerId,
+    status: "ACCEPTED",
+    shift: { startTime: { lte: now } },
+  } satisfies Prisma.ShiftAssignmentWhereInput;
+  const select = {
+    attendance: true,
+    shift: {
+      select: {
+        id: true,
+        position: { select: { name: true } },
+        startTime: true,
+        endTime: true,
+        allDay: true,
+        location: true,
+      },
+    },
+  } satisfies Prisma.ShiftAssignmentSelect;
+
+  const [upcoming, upcomingTotal, history, historyTotal] = await Promise.all([
+    prisma.shiftAssignment.findMany({
+      where: upcomingWhere,
+      orderBy: { shift: { startTime: "asc" } },
+      take: limit,
+      select,
+    }),
+    prisma.shiftAssignment.count({ where: upcomingWhere }),
+    prisma.shiftAssignment.findMany({
+      where: historyWhere,
+      orderBy: { shift: { startTime: "desc" } },
+      take: limit,
+      select,
+    }),
+    prisma.shiftAssignment.count({ where: historyWhere }),
+  ]);
+
+  const toEntry = ({
+    attendance,
+    shift,
+  }: (typeof upcoming)[number]): ShiftPreviewEntry => ({
+    shiftId: shift.id,
+    position: shift.position.name,
+    startTime: shift.startTime,
+    endTime: shift.endTime,
+    allDay: shift.allDay,
+    location: shift.location,
+    attendance,
+  });
+
+  return {
+    upcoming: { shifts: upcoming.map(toEntry), total: upcomingTotal },
+    history: { shifts: history.map(toEntry), total: historyTotal },
   };
 }
 

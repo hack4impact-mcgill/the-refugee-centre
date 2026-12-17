@@ -169,6 +169,43 @@ const longDateFormat = new Intl.DateTimeFormat(locale, {
   year: "numeric",
 });
 
+const datePartsFormat = new Intl.DateTimeFormat(locale, {
+  timeZone,
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/** A shift's day as separate parts, e.g. { weekday: "Tue", month: "Feb", day: "3" }. */
+export function shiftDateParts(startTime: Date) {
+  const parts = datePartsFormat.formatToParts(startTime);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return {
+    weekday: part("weekday"),
+    month: part("month"),
+    day: part("day"),
+    year: part("year"),
+  };
+}
+
+/**
+ * Formats a shift's day as e.g. "Tue, Feb 3", adding the year when it isn't
+ * this year's.
+ */
+export function formatShiftDay(startTime: Date) {
+  const { weekday, month, day, year } = shiftDateParts(startTime);
+  const thisYear = shiftDateParts(new Date()).year;
+  return `${weekday}, ${month} ${day}${year === thisYear ? "" : `, ${year}`}`;
+}
+
+/** Formats a shift's times as e.g. "3:00 PM – 6:00 PM", or "All day". */
+export function formatShiftTimes({ startTime, endTime, allDay }: ShiftTimes) {
+  if (allDay) return "All day";
+  return `${timeFormat.format(startTime)} – ${timeFormat.format(endTime)}`;
+}
+
 /** Formats a shift as e.g. "Tue, Feb 3, 2026 · 3:00 PM – 6:00 PM". */
 export function formatShiftWhen({ startTime, endTime, allDay }: ShiftTimes) {
   const date = shortDateFormat.format(startTime);
