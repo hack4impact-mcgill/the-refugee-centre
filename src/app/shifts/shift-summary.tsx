@@ -32,6 +32,40 @@ const iconButtonClassName =
 const pillClassName =
   "flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full border py-0.5 pl-0.5 whitespace-nowrap outline-none transition-[filter] hover:brightness-95 focus-visible:brightness-95";
 
+/** The most placeholder pills drawn while a shift's volunteers load */
+const MAX_SKELETON_PILLS = 8;
+/** Their widths (px), in turn, so they look like names of different lengths */
+const SKELETON_PILL_WIDTHS = [76, 92, 68, 84, 100, 72, 88, 80];
+
+/**
+ * Grey pills, one per volunteer the shift needs, standing in for its
+ * volunteers while they load. They're the same height as the real pills, so
+ * the popup keeps its size when those arrive, and only appear after a moment,
+ * so a quick load doesn't flash them. A band of light sweeps across them
+ * (.skeleton-shimmer) to show they're loading.
+ */
+function VolunteerPillsSkeleton({ count }: { count: number }) {
+  const pills = Math.min(Math.max(count, 1), MAX_SKELETON_PILLS);
+  return (
+    <div
+      role="status"
+      className="flex animate-skeleton-in flex-wrap gap-1.5 pt-1"
+    >
+      <span className="sr-only">Loading volunteers…</span>
+      {SKELETON_PILL_WIDTHS.slice(0, pills).map((width, i) => (
+        <span
+          key={i}
+          aria-hidden
+          style={{ width }}
+          className="skeleton-shimmer flex h-7 items-center rounded-full bg-sandstone-300 pl-0.75"
+        >
+          <span className="size-5.5 rounded-full bg-sandstone-400" />
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /** "1 volunteer · French required · Arabic preferred" */
 function volunteersLine(draft: ShiftDraft) {
   const parts = [volunteerCount(draft.volunteersNeeded)];
@@ -177,12 +211,13 @@ export default function ShiftSummary({
                 Couldn&apos;t load this shift&apos;s volunteers.
               </span>
             ) : assignments.loading ? (
-              <span className="text-sandstone-600">Loading volunteers…</span>
+              <VolunteerPillsSkeleton count={draft.volunteersNeeded} />
             ) : (
               <ul
                 aria-label="Volunteers on this shift"
-                // Wraps onto as many rows as it needs
-                className="flex flex-wrap gap-1.5 pt-1"
+                // Wraps onto as many rows as it needs, fading in over the
+                // placeholders
+                className="flex animate-fade-in flex-wrap gap-1.5 pt-1"
               >
                 {assignments.active.map(({ volunteerId, name, status }) => (
                   <li key={volunteerId} className="flex max-w-full min-w-0">
