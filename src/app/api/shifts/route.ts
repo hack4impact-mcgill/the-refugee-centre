@@ -34,7 +34,8 @@ export async function GET(request: NextRequest) {
 
 /**
  * Creates a shift from a `ShiftInput` body. With `recurrence`, it also creates
- * the rest of the series, and returns the first shift.
+ * the rest of the series, and returns the first shift. `volunteerIds` are
+ * assigned to every shift created.
  */
 export async function POST(request: NextRequest) {
   if (!(await isSignedIn())) return unauthorized();
@@ -48,9 +49,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { recurrence, ...fields } = input.data;
+  const { recurrence, volunteerIds, ...fields } = input.data;
   try {
-    const shift = await createShift(fields, recurrence);
+    const shift = await createShift(fields, recurrence, volunteerIds);
     return Response.json(shift, { status: 201 });
   } catch (err) {
     if (err instanceof InvalidShiftError) {
