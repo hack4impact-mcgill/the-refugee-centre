@@ -94,6 +94,11 @@ const SHIFT_FADE_MS = 220;
  * as landing, for FullCalendar to draw it (it then fades in to solid)
  */
 const LANDING_MS = 500;
+/**
+ * How long (ms) after new dates load their shifts count as just loaded, for
+ * FullCalendar to draw them (they then fade in, see .shift-reveal)
+ */
+const REVEAL_MS = 500;
 
 /**
  * Dragging, or pressing and holding, makes a shift of exactly the time selected.
@@ -133,17 +138,20 @@ function todayLabelClass({ isToday }: { isToday: boolean }) {
  * Resizing keeps the usual look. The shift just released (`landingId`) fades
  * back in to solid. The open shift (`open`) lifts up with a shadow, and gets
  * its outline too while its popup shows the form. Every shift has `shift`, so
- * the open one's shadow eases back down when it closes.
+ * the open one's shadow eases back down when it closes. Shifts drawn just
+ * after new dates load (`revealing`) fade in.
  */
 function shiftClass(
   info: EventDisplayInfo,
   open: { id: string; editing: boolean } | undefined,
   landingId: string | undefined,
+  revealing: boolean,
 ) {
   const isPreview = info.isMirror && !info.isResizing;
   const isOpen = open !== undefined && info.event.id === open.id;
   return [
     SHIFT_CLASS,
+    revealing && !info.isMirror && "shift-reveal",
     isPreview && "shift-preview",
     !info.isMirror && info.event.id === landingId && "shift-landing",
     isOpen && "shift-open",
@@ -331,14 +339,25 @@ export default function Schedule({
   const [popupVersion, setPopupVersion] = useState(0);
   const loadController = useRef<AbortController | null>(null);
   const loadedRange = useRef<DatesSetInfo | null>(null);
+  // Whether new dates' shifts are loading (not a reload of the dates shown),
+  // which shows the loading bar
+  const [loading, setLoading] = useState(false);
+  // Until when shifts being drawn count as just loaded, to fade them in
+  const revealUntil = useRef(0);
   // The shift to open once the first dates load, then null
   const focusedShiftId = useRef(focus?.shiftId ?? null);
 
-  async function loadShifts(info: DatesSetInfo) {
+  /**
+   * Loads the shifts of the dates shown, with the loading bar for new dates.
+   * A `quiet` reload of the dates already shown (after a change) has no bar,
+   * and keeps the shifts drawn until the new ones replace them.
+   */
+  async function loadShifts(info: DatesSetInfo, { quiet = false } = {}) {
     loadedRange.current = info;
     loadController.current?.abort();
     const controller = new AbortController();
     loadController.current = controller;
+    if (!quiet) setLoading(true);
 
     const params = new URLSearchParams({
       start: info.start.toISOString(),
@@ -351,19 +370,24 @@ export default function Schedule({
       if (!response.ok) throw new Error(await response.text());
       const records: ShiftRecord[] = await response.json();
       const events = records.map(eventOf);
+      if (!quiet) revealUntil.current = performance.now() + REVEAL_MS;
       setShifts(events);
+      setLoading(false);
       setError(null);
       openFocusedShift(events);
     } catch (err) {
       if (controller.signal.aborted) return;
       console.error(err);
+      setLoading(false);
       setError("Couldn't load shifts.");
     }
   }
 
   /** Reloads the shown dates, after a change to more than one shift */
   async function reloadShifts() {
-    if (loadedRange.current) await loadShifts(loadedRange.current);
+    if (loadedRange.current) {
+      await loadShifts(loadedRange.current, { quiet: true });
+    }
   }
 
   // A brand new shift isn't in `shifts` yet, so it is appended here from the
@@ -812,7 +836,14 @@ export default function Schedule({
         </div>
       </div>
 
-      <div className="relative min-w-0 flex-1">
+      <div className="relative min-w-0 flex-1" aria-busy={loading}>
+        {loading && (
+          <div
+            role="progressbar"
+            aria-label="Loading shifts"
+            className="calendar-loading"
+          />
+        )}
         <div
           className="absolute inset-0"
           style={{ "--shift-fade": `${SHIFT_FADE_MS}ms` } as CSSProperties}
@@ -892,6 +923,7 @@ export default function Schedule({
                 landing.current && performance.now() < landing.current.until
                   ? landing.current.id
                   : undefined,
+                performance.now() < revealUntil.current,
               )
             }
             eventDidMount={({ el, isMirror, isResizing }) => {
