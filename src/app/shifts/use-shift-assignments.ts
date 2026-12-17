@@ -48,7 +48,10 @@ export function useShiftAssignments({
   onSaved,
 }: {
   shiftId: string;
-  /** A shift that isn't created yet has nothing to load or assign to */
+  /**
+   * A shift that isn't created yet has nothing to load. Its placed volunteers
+   * are assigned by creating it, not by `assign`.
+   */
   isNew: boolean;
   /** After assigning or removing, with the shift's saved preferred number */
   onSaved: (volunteersNeeded: number) => void;

@@ -46,7 +46,7 @@ import type {
   ShiftRecord,
 } from "@/lib/schemas/shift";
 import type { PositionOption } from "@/lib/schemas/position";
-import type { VolunteerOption } from "@/lib/assignments";
+import { volunteerCount, type VolunteerOption } from "@/lib/assignments";
 import ShiftConfirmation from "./shift-confirmation";
 import ShiftPopup from "./shift-popup";
 import { trackShiftOutline, untrackShiftOutline } from "./shift-outline";
@@ -175,6 +175,8 @@ type SeriesChange = {
   recurrence?: RecurrenceInput | null;
   /** Save even if it removes shifts volunteers were offered */
   confirm?: boolean;
+  /** For a new shift: volunteers to assign to it, or to its whole series */
+  volunteerIds?: string[];
 };
 
 /**
@@ -641,7 +643,10 @@ export default function Schedule({
 
   async function saveDraft(
     scope: SeriesScope = "this",
-    { confirm = false } = {},
+    {
+      confirm = false,
+      volunteerIds = [],
+    }: { confirm?: boolean; volunteerIds?: string[] } = {},
   ) {
     // The popup only saves a shift once it has a position.
     const position = draft?.position;
@@ -654,9 +659,12 @@ export default function Schedule({
         inputOf(draft, position),
         draft.isNew ? undefined : draft.id,
         draft.isNew
-          ? { recurrence: recurrence ?? undefined }
+          ? { recurrence: recurrence ?? undefined, volunteerIds }
           : { scope, recurrence, confirm },
       );
+      const assigned = volunteerIds.length
+        ? ` · ${volunteerCount(volunteerIds.length)} assigned`
+        : "";
       setConfirming(null);
       setDraft(null);
       setError(null);
@@ -664,12 +672,12 @@ export default function Schedule({
       if (draft.isNew && draft.repeat) {
         await reloadShifts();
         toast.success("Repeating shift created", {
-          description: `${summarizeShift(saved)} · ${describeRepeat(draft.repeat, draft.start)}`,
+          description: `${summarizeShift(saved)} · ${describeRepeat(draft.repeat, draft.start)}${assigned}`,
         });
       } else if (draft.isNew) {
         addShift(saved);
         toast.success("Shift created", {
-          description: summarizeShift(saved),
+          description: `${summarizeShift(saved)}${assigned}`,
         });
       } else if (ruleChanged || (draft.recurrence && scope !== "this")) {
         // Several shifts changed, some added or removed: reload them all.
@@ -964,7 +972,7 @@ export default function Schedule({
             )
           }
           pending={pending}
-          onSave={saveDraft}
+          onSave={(scope, volunteerIds) => saveDraft(scope, { volunteerIds })}
           onDelete={(scope) => deleteDraft({ scope })}
           onDiscard={discardDraft}
           onDuplicate={duplicateDraft}

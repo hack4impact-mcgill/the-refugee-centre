@@ -212,7 +212,7 @@ export default function VolunteerAssignments({
     pending,
     changingStatus,
   } = state;
-  const disabled = draft.isNew || loading || loadError;
+  const disabled = loading || loadError;
   const emptyRows = Math.max(
     0,
     draft.volunteersNeeded - active.length - placed.length,
@@ -337,10 +337,10 @@ export default function VolunteerAssignments({
         )}
       </div>
 
-      {draft.isNew && (
+      {draft.isNew && draft.repeat && (
         <p className="flex items-center gap-2 rounded-lg bg-navy-200 px-3 py-2 text-body2 text-navy-800">
           <BsInfoCircle aria-hidden className="size-4 shrink-0" />
-          Create the shift first to assign volunteers.
+          Volunteers are assigned to every shift in the series.
         </p>
       )}
 

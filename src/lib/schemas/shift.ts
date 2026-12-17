@@ -34,6 +34,14 @@ export const MAX_VOLUNTEERS_NEEDED = 50;
 
 export const MAX_NOTES_LENGTH = 2000;
 
+/** Volunteers' ids, to assign to a shift */
+export const volunteerIdsSchema = z
+  .array(z.uuid("volunteerIds must be volunteers' ids"))
+  .max(MAX_VOLUNTEERS_NEEDED)
+  .refine((ids) => new Set(ids).size === ids.length, {
+    message: "volunteerIds must not repeat",
+  });
+
 /** A shift's own columns, as POST and PATCH accept them */
 const shiftFields = z.object({
   // The position is also the shift's title.
@@ -88,9 +96,15 @@ function withLocationAddress<
   return { ...shift, address: addressFor(shift.location, shift.address) };
 }
 
-/** The body POST /api/shifts accepts. Without `recurrence` it's a one-off shift. */
+/**
+ * The body POST /api/shifts accepts. Without `recurrence` it's a one-off shift.
+ * `volunteerIds` are assigned to it, or to every shift of its series.
+ */
 export const createShiftSchema = shiftFields
-  .extend({ recurrence: recurrenceInputSchema.optional() })
+  .extend({
+    recurrence: recurrenceInputSchema.optional(),
+    volunteerIds: volunteerIdsSchema.default([]),
+  })
   .refine(endNotBeforeStart, endBeforeStartError)
   .transform(withLocationAddress);
 
