@@ -106,7 +106,7 @@ export default async function VolunteerProfilePage({
         </div>
 
         <div className="flex flex-col items-start gap-5 lg:flex-row">
-          <div className="flex w-full shrink-0 flex-col gap-4 lg:w-[470px]">
+          <div className="flex w-full shrink-0 flex-col gap-4 lg:w-[600px]">
             <DetailCard title="Details">
               <dl className="flex flex-col gap-3">
                 <DetailField label="Email" value={volunteer.email} />
