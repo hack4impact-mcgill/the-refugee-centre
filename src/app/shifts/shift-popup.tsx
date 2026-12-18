@@ -624,6 +624,12 @@ export default function ShiftPopup({
                   volunteers={volunteers}
                   state={assignments}
                   highlightedRow={highlightedRow}
+                  onShowShiftInfo={() =>
+                    resizing(() => {
+                      setTab("info");
+                      setHighlightedRow(null);
+                    })
+                  }
                 />
               </div>
             )}

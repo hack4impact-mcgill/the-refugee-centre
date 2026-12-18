@@ -7,11 +7,13 @@ import {
   type AssignmentRecord,
   type AssignmentsResult,
   type ShownStatus,
+  type Suggestions,
   type UnsentShift,
   type VolunteerOption,
 } from "@/lib/assignments";
 import { prisma } from "@/lib/prisma";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
+import { requirementCounts } from "@/lib/ranking/filters";
 import { rankVolunteers } from "@/lib/ranking/rank";
 import type { RankingShift } from "@/lib/ranking/types";
 import { isSignedIn } from "@/lib/supabase/server";
@@ -50,15 +52,16 @@ async function findVolunteerOptions(): Promise<VolunteerOption[]> {
 
 /**
  * The volunteers best suited to a shift, best first, at most `limit` (see
- * `rankVolunteers`). They're ranked for `shift` as given, which can hold the
- * popup's unsaved edits, but who is already on it comes from the saved shift:
- * nobody, for one that isn't created yet.
+ * `rankVolunteers`), and when nobody fits, how many meet each requirement.
+ * They're ranked for `shift` as given, which can hold the popup's unsaved
+ * edits, but who is already on it comes from the saved shift: nobody, for one
+ * that isn't created yet.
  */
-export async function getSuggestedVolunteerIds(
+export async function getSuggestions(
   shiftId: string,
   shift: Omit<RankingShift, "id">,
   limit: number,
-): Promise<string[]> {
+): Promise<Suggestions> {
   const [volunteers, assignments] = await Promise.all([
     findVolunteerOptions(),
     // However old, since no-shows count forever. Only the ones the ranking
@@ -77,15 +80,26 @@ export async function getSuggestedVolunteerIds(
       },
     }),
   ]);
-  return rankVolunteers(
+  const ranked = { ...shift, id: shiftId };
+  const volunteerIds = rankVolunteers(
     volunteers,
     assignments,
-    { ...shift, id: shiftId },
+    ranked,
     new Date(),
     RANKING_CONFIG,
   )
     .slice(0, limit)
     .map(({ volunteerId }) => volunteerId);
+  if (volunteerIds.length) return { volunteerIds };
+  return {
+    volunteerIds,
+    requirements: requirementCounts(
+      volunteers,
+      assignments,
+      ranked,
+      RANKING_CONFIG,
+    ),
+  };
 }
 
 /** A shift's assignments as the popup lists them: withdrawn ones aside, in the order assigned */

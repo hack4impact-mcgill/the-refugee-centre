@@ -5,6 +5,7 @@ import type {
 } from "@/generated/prisma/enums";
 import { availabilityRanges, isCovered } from "@/lib/ranking/availability";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
+import type { RequirementCount } from "@/lib/ranking/filters";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
 
 // In their own module so the ranking can use them without importing this one
@@ -89,9 +90,13 @@ export type VolunteerOption = {
 /**
  * What GET /api/shifts/[id]/suggestions returns: volunteers to fill the
  * shift's open spots, best first. Only their order, so how they rank (and
- * their attendance) stays on the server.
+ * their attendance) stays on the server. When nobody fits, `requirements`
+ * says how many volunteers meet each requirement in turn, as counts.
  */
-export type Suggestions = { volunteerIds: string[] };
+export type Suggestions = {
+  volunteerIds: string[];
+  requirements?: RequirementCount[];
+};
 
 /** The status pill beside a volunteer, and the colour of their avatar */
 export const STATUS_STYLES: Record<

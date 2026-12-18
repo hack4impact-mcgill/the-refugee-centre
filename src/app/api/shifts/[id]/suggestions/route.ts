@@ -1,7 +1,6 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import type { Suggestions } from "@/lib/assignments";
-import { getSuggestedVolunteerIds } from "@/lib/assignments.server";
+import { getSuggestions } from "@/lib/assignments.server";
 import { suggestionsQuerySchema } from "@/lib/schemas/assignment";
 import { shiftIdSchema } from "@/lib/schemas/shift";
 import { isSignedIn, unauthorized } from "@/lib/supabase/server";
@@ -11,8 +10,9 @@ const NOT_FOUND = { error: "Shift not found" };
 /**
  * Suggests volunteers for the shift's open spots (`Suggestions`), ranked for
  * the shift as the query describes it (`suggestionsQuerySchema`). Fewer than
- * `limit` come back when fewer are eligible. The shift needn't be created
- * yet: a new one's id is its draft's.
+ * `limit` come back when fewer are eligible, and when none are, how many
+ * volunteers meet each requirement. The shift needn't be created yet: a new
+ * one's id is its draft's.
  */
 export async function GET(
   request: NextRequest,
@@ -38,6 +38,5 @@ export async function GET(
   }
 
   const { limit, ...shift } = query.data;
-  const volunteerIds = await getSuggestedVolunteerIds(id, shift, limit);
-  return Response.json({ volunteerIds } satisfies Suggestions);
+  return Response.json(await getSuggestions(id, shift, limit));
 }

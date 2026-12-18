@@ -10,7 +10,6 @@ import {
   type MouseEvent,
 } from "react";
 import { BsInfoCircle, BsPlus, BsSearch, BsX } from "react-icons/bs";
-import { FaMagic } from "react-icons/fa";
 import Avatar from "@/components/avatar";
 import StatusMenu from "@/components/status-menu";
 import { useAnchoredPosition } from "@/components/use-anchored-position";
@@ -22,8 +21,10 @@ import {
   type ShownStatus,
   type VolunteerOption,
 } from "@/lib/assignments";
+import type { RequirementCount } from "@/lib/ranking/filters";
 import { searchByName } from "@/lib/search";
 import type { ShiftDraft } from "@/lib/shifts";
+import { AutoAssignErrorDialog, NoMatchesDialog } from "./auto-assign-dialogs";
 import EmptyRow, { useEmptyRows } from "./empty-row";
 import { reducedMotion } from "./popup-motion";
 import type { ShiftAssignments } from "./use-shift-assignments";
@@ -177,6 +178,7 @@ export default function VolunteerAssignments({
   volunteers,
   state,
   highlightedRow = null,
+  onShowShiftInfo,
 }: {
   draft: ShiftDraft;
   /** Every volunteer, alphabetically */
@@ -184,6 +186,8 @@ export default function VolunteerAssignments({
   state: ShiftAssignments;
   /** A volunteer's id or EMPTY_ROW, to `highlight` when the tab opens */
   highlightedRow?: string | null;
+  /** Switches to the Shift information tab, to change the time or position */
+  onShowShiftInfo: () => void;
 }) {
   const id = useId();
   const searchId = `${id}-search`;
@@ -212,6 +216,7 @@ export default function VolunteerAssignments({
     pending,
     changingStatus,
     suggesting,
+    autoAssignProblem,
   } = state;
   const disabled = loading || loadError;
   // Nobody is placed by hand while auto-assign's suggestions are on their way.
@@ -220,6 +225,9 @@ export default function VolunteerAssignments({
     0,
     draft.volunteersNeeded - active.length - placed.length,
   );
+  // A past shift has nobody left to auto-assign, as in the design.
+  const [openedAt] = useState(() => new Date());
+  const ended = draft.end <= openedAt;
   // Why auto-assign can't run, if it can't
   const autoAssignBlocker = !draft.position
     ? "Pick a position first"
@@ -317,6 +325,37 @@ export default function VolunteerAssignments({
         close();
         break;
     }
+  }
+
+  function runAutoAssign() {
+    if (!position) return;
+    state.autoAssign(
+      {
+        startTime: start,
+        endTime: end,
+        allDay,
+        positionId: position.id,
+        requiredLanguages,
+      },
+      volunteers,
+      emptyRows,
+    );
+  }
+
+  /** From the no-matches dialog: to the field behind the unmet requirement */
+  function changeRequirements(requirement: RequirementCount["requirement"]) {
+    state.dismissAutoAssignProblem();
+    if (requirement === "languages") {
+      document.getElementById("shift-required-languages")?.focus();
+    } else {
+      onShowShiftInfo();
+    }
+  }
+
+  function chooseManually() {
+    state.dismissAutoAssignProblem();
+    searchRef.current?.focus();
+    setOpen(true);
   }
 
   return (
@@ -457,36 +496,18 @@ export default function VolunteerAssignments({
           )}
         </div>
 
-        <button
-          type="button"
-          disabled={disabled || autoAssignBlocker !== null}
-          aria-busy={suggesting || undefined}
-          aria-label="Auto-assign volunteers"
-          title={
-            autoAssignBlocker ??
-            (suggesting ? "Finding volunteers…" : "Auto-assign volunteers")
-          }
-          onClick={() => {
-            if (!position) return;
-            state.autoAssign(
-              {
-                startTime: start,
-                endTime: end,
-                allDay,
-                positionId: position.id,
-                requiredLanguages,
-              },
-              volunteers,
-              emptyRows,
-            );
-          }}
-          className="flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-navy-400 text-navy-900 transition-colors hover:bg-navy-500 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-navy-400 aria-busy:cursor-wait"
-        >
-          <FaMagic
-            aria-hidden
-            className={`size-4.5 ${suggesting ? "animate-pulse" : ""}`}
-          />
-        </button>
+        {!ended && (
+          <button
+            type="button"
+            disabled={disabled || autoAssignBlocker !== null}
+            aria-busy={suggesting || undefined}
+            title={autoAssignBlocker ?? undefined}
+            onClick={runAutoAssign}
+            className="h-9.5 shrink-0 cursor-pointer rounded-lg bg-navy-900 px-3 text-body1 text-white transition-colors hover:bg-navy-800 disabled:cursor-not-allowed disabled:bg-navy-400 disabled:text-navy-900 aria-busy:cursor-wait aria-busy:opacity-70"
+          >
+            {suggesting ? "Auto-assigning…" : "Auto-assign volunteers"}
+          </button>
+        )}
       </div>
 
       {loadError ? (
@@ -554,6 +575,28 @@ export default function VolunteerAssignments({
             />
           ))}
         </ul>
+      )}
+
+      {autoAssignProblem?.kind === "noMatches" && position && (
+        <NoMatchesDialog
+          requirements={autoAssignProblem.requirements}
+          shift={{
+            positionName: position.name,
+            start,
+            end,
+            allDay,
+            requiredLanguages,
+          }}
+          onClose={state.dismissAutoAssignProblem}
+          onChangeRequirements={changeRequirements}
+          onChooseManually={chooseManually}
+        />
+      )}
+      {autoAssignProblem?.kind === "failed" && (
+        <AutoAssignErrorDialog
+          onCancel={state.dismissAutoAssignProblem}
+          onRetry={runAutoAssign}
+        />
       )}
     </section>
   );
