@@ -11,7 +11,8 @@ const NOT_FOUND = { error: "Shift not found" };
 /**
  * Suggests volunteers for the shift's open spots (`Suggestions`), ranked for
  * the shift as the query describes it (`suggestionsQuerySchema`). Fewer than
- * `limit` come back when fewer are eligible.
+ * `limit` come back when fewer are eligible. The shift needn't be created
+ * yet: a new one's id is its draft's.
  */
 export async function GET(
   request: NextRequest,
@@ -38,6 +39,5 @@ export async function GET(
 
   const { limit, ...shift } = query.data;
   const volunteerIds = await getSuggestedVolunteerIds(id, shift, limit);
-  if (!volunteerIds) return Response.json(NOT_FOUND, { status: 404 });
   return Response.json({ volunteerIds } satisfies Suggestions);
 }

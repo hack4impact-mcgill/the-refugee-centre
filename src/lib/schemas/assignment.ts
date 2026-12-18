@@ -5,19 +5,14 @@ import {
   endNotBeforeStart,
   MAX_VOLUNTEERS_NEEDED,
   shiftFields,
+  volunteerIdsSchema,
 } from "@/lib/schemas/shift";
 
 export const volunteerIdParamSchema = z.uuid();
 
 /** The body POST and DELETE /api/shifts/[id]/assignments accept */
 export const assignmentChangeSchema = z.object({
-  volunteerIds: z
-    .array(z.uuid("volunteerIds must be volunteers' ids"))
-    .min(1)
-    .max(MAX_VOLUNTEERS_NEEDED)
-    .refine((ids) => new Set(ids).size === ids.length, {
-      message: "volunteerIds must not repeat",
-    }),
+  volunteerIds: volunteerIdsSchema.min(1),
 });
 
 export type AssignmentChange = z.input<typeof assignmentChangeSchema>;

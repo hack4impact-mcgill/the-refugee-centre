@@ -51,16 +51,15 @@ async function findVolunteerOptions(): Promise<VolunteerOption[]> {
 /**
  * The volunteers best suited to a shift, best first, at most `limit` (see
  * `rankVolunteers`). They're ranked for `shift` as given, which can hold the
- * popup's unsaved edits, but who is already on it comes from the saved shift.
- * Returns null when there's no such shift.
+ * popup's unsaved edits, but who is already on it comes from the saved shift:
+ * nobody, for one that isn't created yet.
  */
 export async function getSuggestedVolunteerIds(
   shiftId: string,
   shift: Omit<RankingShift, "id">,
   limit: number,
-): Promise<string[] | null> {
-  const [saved, volunteers, assignments] = await Promise.all([
-    prisma.shift.findUnique({ where: { id: shiftId }, select: { id: true } }),
+): Promise<string[]> {
+  const [volunteers, assignments] = await Promise.all([
     findVolunteerOptions(),
     // However old, since no-shows count forever. Only the ones the ranking
     // reads: those holding a spot (attendance only counts on ACCEPTED), and
@@ -78,8 +77,6 @@ export async function getSuggestedVolunteerIds(
       },
     }),
   ]);
-  if (!saved) return null;
-
   return rankVolunteers(
     volunteers,
     assignments,

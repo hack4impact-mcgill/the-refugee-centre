@@ -55,15 +55,39 @@ type VolunteersTableProps = {
   positionNames: string[];
 };
 
-type FilterField = "name" | "languages" | "positions";
+type FilterField =
+  | "name"
+  | "status"
+  | "gender"
+  | "frequency"
+  | "license"
+  | "car"
+  | "languages"
+  | "positions";
 type SelectedFilters = Record<FilterField, string[]>;
 
-const NO_FILTERS: SelectedFilters = { name: [], languages: [], positions: [] };
+const NO_FILTERS: SelectedFilters = {
+  name: [],
+  status: [],
+  gender: [],
+  frequency: [],
+  license: [],
+  car: [],
+  languages: [],
+  positions: [],
+};
 
 const LANGUAGES = Object.values(Language).sort((a, b) => a.localeCompare(b));
+const formatOptionalBoolean = (value: boolean | null) =>
+  value === null ? "Not specified" : value ? "Yes" : "No";
 
 const FILTER_CHIP_LABELS: Record<FilterField, string> = {
   name: "Name",
+  status: "Status",
+  gender: "Gender",
+  frequency: "Frequency",
+  license: "Driver's License",
+  car: "Car",
   languages: "Spoken Language",
   positions: "Position",
 };
@@ -95,6 +119,41 @@ const buildColumns = (
     width: "w-[133px]",
     render: (v) => formatPhone(v.phone),
     sortValue: (v) => v.phone,
+  },
+  {
+    label: "Status",
+    width: "w-[120px]",
+    render: (v) => v.status,
+    sortValue: (v) => v.status,
+    filter: filterFor("status"),
+  },
+  {
+    label: "Gender",
+    width: "w-[120px]",
+    render: (v) => v.gender,
+    sortValue: (v) => v.gender,
+    filter: filterFor("gender"),
+  },
+  {
+    label: "Frequency",
+    width: "w-[120px]",
+    render: (v) => v.frequency,
+    sortValue: (v) => v.frequency,
+    filter: filterFor("frequency"),
+  },
+  {
+    label: "Driver's License",
+    width: "w-[149px]",
+    render: (v) => formatOptionalBoolean(v.license),
+    sortValue: (v) => formatOptionalBoolean(v.license),
+    filter: filterFor("license", ["Yes", "No", "Not specified"]),
+  },
+  {
+    label: "Car",
+    width: "w-[100px]",
+    render: (v) => formatOptionalBoolean(v.car),
+    sortValue: (v) => formatOptionalBoolean(v.car),
+    filter: filterFor("car", ["Yes", "No", "Not specified"]),
   },
   {
     label: "Spoken Languages",
@@ -180,6 +239,29 @@ function matchesFilters(
   const matchesName =
     filters.name.length === 0 ||
     filters.name.some((name) => volunteerName.includes(name.toLowerCase()));
+  const matchesStatus =
+    filters.status.length === 0 ||
+    filters.status.some((status) =>
+      (volunteer.status ?? "").toLowerCase().includes(status.toLowerCase()),
+    );
+  const matchesGender =
+    filters.gender.length === 0 ||
+    filters.gender.some((gender) =>
+      (volunteer.gender ?? "").toLowerCase().includes(gender.toLowerCase()),
+    );
+  const matchesFrequency =
+    filters.frequency.length === 0 ||
+    filters.frequency.some((frequency) =>
+      (volunteer.frequency ?? "")
+        .toLowerCase()
+        .includes(frequency.toLowerCase()),
+    );
+  const matchesLicense =
+    filters.license.length === 0 ||
+    filters.license.includes(formatOptionalBoolean(volunteer.license));
+  const matchesCar =
+    filters.car.length === 0 ||
+    filters.car.includes(formatOptionalBoolean(volunteer.car));
   // A volunteer matches when they have at least one selected value.
   const matchesLanguages =
     filters.languages.length === 0 ||
@@ -192,7 +274,17 @@ function matchesFilters(
       includesIgnoringCase(volunteerPositions, position),
     );
 
-  return matchesSearch && matchesName && matchesLanguages && matchesPositions;
+  return (
+    matchesSearch &&
+    matchesName &&
+    matchesStatus &&
+    matchesGender &&
+    matchesFrequency &&
+    matchesLicense &&
+    matchesCar &&
+    matchesLanguages &&
+    matchesPositions
+  );
 }
 
 export default function VolunteersTable({

@@ -49,6 +49,11 @@ function parseVolunteerForm(
     name: formData.get("name") ?? "",
     email: formData.get("email") ?? "",
     phone: formData.get("phone") ?? "",
+    status: formData.get("status") ?? "",
+    gender: formData.get("gender") ?? "",
+    frequency: formData.get("frequency") ?? "",
+    license: formData.get("license") ?? "",
+    car: formData.get("car") ?? "",
     languages: formData.getAll("languages"),
     positionIds: formData.getAll("positionIds"),
     availability: parseJsonArray(formData.get("availability")),
@@ -185,6 +190,64 @@ export async function updateVolunteer(
     message: `${volunteer.name}'s profile was updated.`,
     fieldErrors: {},
   };
+}
+
+export type UpdateAvailabilityResult =
+  { status: "success" } | { status: "error"; message: string };
+
+const availabilitySchema = volunteerInputSchema.shape.availability;
+
+/**
+ * Replaces a volunteer's weekly availability with `windows`, from their
+ * availability page. Their other details stay as they are.
+ */
+export async function updateVolunteerAvailability(
+  volunteerId: string,
+  windows: VolunteerInput["availability"],
+): Promise<UpdateAvailabilityResult> {
+  // Server Actions can be called without going through the proxy.
+  if (!(await isSignedIn())) {
+    return {
+      status: "error",
+      message:
+        "Your session has expired. Sign in again to update this availability.",
+    };
+  }
+  if (!volunteerIdSchema.safeParse(volunteerId).success) {
+    return { status: "error", message: "This volunteer no longer exists." };
+  }
+
+  const parsed = availabilitySchema.safeParse(windows);
+  if (!parsed.success) {
+    return { status: "error", message: parsed.error.issues[0].message };
+  }
+
+  try {
+    // Windows are keyed by their day and start, so the old rows are cleared
+    // before the new ones go in, all in one transaction.
+    await prisma.$transaction([
+      prisma.volunteerAvailability.deleteMany({ where: { volunteerId } }),
+      prisma.volunteer.update({
+        where: { id: volunteerId },
+        data: { availability: { createMany: { data: parsed.data } } },
+      }),
+    ]);
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2025"
+    ) {
+      return { status: "error", message: "This volunteer no longer exists." };
+    }
+    console.error("Failed to update availability", error);
+    return {
+      status: "error",
+      message: "Unable to save the availability right now. Please try again.",
+    };
+  }
+
+  revalidatePath("/volunteers", "layout");
+  return { status: "success" };
 }
 
 export type DeleteVolunteersResult =

@@ -69,6 +69,23 @@ const STATUS_LABELS: Record<Exclude<OfferStatus, "ACCEPTED">, string> = {
 };
 
 /**
+ * The statuses a volunteer's shifts that haven't started are listed with:
+ * accepted, awaiting a reply, or placed on it with the offer not sent yet.
+ * Only volunteer pages list ASSIGNED ones; they still aren't offers, so stay
+ * out of the History page and every count.
+ */
+export const UPCOMING_STATUSES = ["ACCEPTED", "PENDING", "ASSIGNED"] as const;
+
+export type UpcomingStatus = (typeof UPCOMING_STATUSES)[number];
+
+/** How an upcoming shift's status is described, in display order. */
+export const UPCOMING_STATUS_LABELS: Record<UpcomingStatus, string> = {
+  ACCEPTED: "Accepted",
+  PENDING: "Awaiting reply",
+  ASSIGNED: "Not sent",
+};
+
+/**
  * Whether the volunteer accepted the shift but their attendance hasn't been
  * marked ("Not Marked"). Offers that weren't accepted are also stored as
  * UNMARKED, but have no attendance to mark.
@@ -121,6 +138,32 @@ export function historyStatusLabel(
     : STATUS_LABELS[status];
 }
 
+/**
+ * A volunteer placed on a shift that started before their offer was sent
+ * (still ASSIGNED). Only their shift history page lists these: they aren't
+ * offers, so they stay out of the History page and every count.
+ */
+export const NEVER_SENT_LABEL = "Never sent";
+
+/**
+ * The labels of a volunteer's shift history page's Not accepted group, in
+ * display order: offers they didn't accept, then offers never sent.
+ */
+export const VOLUNTEER_NOT_ACCEPTED_LABELS = [
+  ...NOT_ACCEPTED_HISTORY_LABELS,
+  NEVER_SENT_LABEL,
+];
+
+/** As `historyStatusLabel`, but an offer never sent reads "Never sent". */
+export function assignmentStatusLabel(
+  status: AssignmentStatus,
+  attendance: Attendance,
+) {
+  return status === "ASSIGNED"
+    ? NEVER_SENT_LABEL
+    : historyStatusLabel(status, attendance);
+}
+
 /** What an all-day shift counts as, per day, until real hours are recorded. */
 const ALL_DAY_SHIFT_HOURS = 8;
 
@@ -168,6 +211,43 @@ const longDateFormat = new Intl.DateTimeFormat(locale, {
   day: "numeric",
   year: "numeric",
 });
+
+const datePartsFormat = new Intl.DateTimeFormat(locale, {
+  timeZone,
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/** A shift's day as separate parts, e.g. { weekday: "Tue", month: "Feb", day: "3" }. */
+export function shiftDateParts(startTime: Date) {
+  const parts = datePartsFormat.formatToParts(startTime);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return {
+    weekday: part("weekday"),
+    month: part("month"),
+    day: part("day"),
+    year: part("year"),
+  };
+}
+
+/**
+ * Formats a shift's day as e.g. "Tue, Feb 3", adding the year when it isn't
+ * this year's.
+ */
+export function formatShiftDay(startTime: Date) {
+  const { weekday, month, day, year } = shiftDateParts(startTime);
+  const thisYear = shiftDateParts(new Date()).year;
+  return `${weekday}, ${month} ${day}${year === thisYear ? "" : `, ${year}`}`;
+}
+
+/** Formats a shift's times as e.g. "3:00 PM – 6:00 PM", or "All day". */
+export function formatShiftTimes({ startTime, endTime, allDay }: ShiftTimes) {
+  if (allDay) return "All day";
+  return `${timeFormat.format(startTime)} – ${timeFormat.format(endTime)}`;
+}
 
 /** Formats a shift as e.g. "Tue, Feb 3, 2026 · 3:00 PM – 6:00 PM". */
 export function formatShiftWhen({ startTime, endTime, allDay }: ShiftTimes) {

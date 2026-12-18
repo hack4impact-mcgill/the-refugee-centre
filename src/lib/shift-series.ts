@@ -47,6 +47,20 @@ async function checkPosition(tx: Tx, positionId: string) {
 }
 
 /**
+ * Throws an `InvalidShiftError` when any of `volunteerIds` isn't a volunteer,
+ * rather than letting the foreign key fail the write (a 500).
+ */
+async function checkVolunteers(tx: Tx, volunteerIds: string[]) {
+  if (!volunteerIds.length) return;
+  const found = await tx.volunteer.count({
+    where: { id: { in: volunteerIds } },
+  });
+  if (found !== volunteerIds.length) {
+    throw new InvalidShiftError("Some of those volunteers don't exist.");
+  }
+}
+
+/**
  * An edit that would remove shifts volunteers were offered, sent without
  * `confirmed`. Thrown inside the transaction, so nothing is saved.
  */
@@ -141,7 +155,8 @@ async function copyShift(
 
 /**
  * Saves `rule` as a new series starting from `anchor` (already saved), and
- * creates a copy of `anchor` for each of the rule's later dates.
+ * creates a copy of `anchor` for each of the rule's later dates. Returns the
+ * series' id.
  */
 async function startSeries(tx: Tx, anchor: Shift, rule: Recurrence) {
   const first = plainDateOf(anchor.startTime);
@@ -156,14 +171,52 @@ async function startSeries(tx: Tx, anchor: Shift, rule: Recurrence) {
     data: { recurrenceId: series.id },
   });
   await copyShift(tx, anchor, seriesDates(first, rule).slice(1), series.id);
+  return series.id;
 }
 
-/** Creates a shift, and the rest of its series when `rule` is given */
-export function createShift(fields: ShiftFields, rule?: Recurrence) {
+/**
+ * Creates a shift, and the rest of its series when `rule` is given. The
+ * `volunteerIds` are assigned to every shift created, as ASSIGNED (no offer
+ * email sent yet). When they outnumber the preferred number of volunteers,
+ * the number is raised to match, as assigning does.
+ */
+export function createShift(
+  fields: ShiftFields,
+  rule?: Recurrence,
+  volunteerIds: string[] = [],
+) {
   return prisma.$transaction(async (tx) => {
     await checkPosition(tx, fields.positionId);
-    const shift = await tx.shift.create({ data: fields });
-    if (rule) await startSeries(tx, shift, rule);
+    await checkVolunteers(tx, volunteerIds);
+    const shift = await tx.shift.create({
+      data: {
+        ...fields,
+        volunteersNeeded: Math.max(
+          fields.volunteersNeeded,
+          volunteerIds.length,
+        ),
+      },
+    });
+    const recurrenceId = rule && (await startSeries(tx, shift, rule));
+
+    if (volunteerIds.length) {
+      const shifts = recurrenceId
+        ? await tx.shift.findMany({
+            where: { recurrenceId },
+            select: { id: true },
+          })
+        : [shift];
+      await tx.shiftAssignment.createMany({
+        data: shifts.flatMap(({ id: shiftId }) =>
+          volunteerIds.map((volunteerId) => ({
+            shiftId,
+            volunteerId,
+            status: "ASSIGNED" as const,
+          })),
+        ),
+      });
+    }
+
     return tx.shift.findUniqueOrThrow({
       where: { id: shift.id },
       include: shiftInclude,

@@ -13,6 +13,10 @@ const optionalText = z
   .trim()
   .transform((value) => value || null);
 
+const optionalBoolean = z
+  .enum(["", "true", "false"])
+  .transform((value) => (value === "" ? null : value === "true"));
+
 /**
  * Accepts a phone number in any common format and stores it in E.164, e.g.
  * `+15145550101`; `formatPhone` turns it back into something readable. Numbers
@@ -68,9 +72,14 @@ export const volunteerInputSchema = z.object({
     .min(1, "Enter the volunteer's email address.")
     .pipe(z.email("Enter a valid email address.")),
   phone: phoneSchema,
+  status: optionalText,
+  gender: optionalText,
+  frequency: optionalText,
   languages: z
     .array(z.enum(Language))
     .transform((languages) => [...new Set(languages)]),
+  license: optionalBoolean,
+  car: optionalBoolean,
   positionIds: z
     .array(z.uuid())
     .transform((positionIds) => [...new Set(positionIds)]),
@@ -93,6 +102,11 @@ export type VolunteerRecord = {
   name: string;
   email: string;
   phone: string | null;
+  status: string | null;
+  gender: string | null;
+  frequency: string | null;
+  license: boolean | null;
+  car: boolean | null;
   languages: Language[];
   positions: { id: string; name: string }[];
   /** Accepted shifts the volunteer showed up to, over all time. */

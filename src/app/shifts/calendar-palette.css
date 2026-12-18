@@ -168,3 +168,64 @@
     );
   }
 }
+
+/* The loading bar along the top of the calendar while new dates' shifts
+   load: a thin track with a segment sliding across it. It only appears after
+   a short wait, so a quick load doesn't flash it. */
+.calendar-loading {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 10;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: var(--color-navy-300);
+  animation: calendar-loading-in 150ms ease-out 200ms both;
+}
+
+.calendar-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background-color: var(--color-navy-700);
+  animation: calendar-loading-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes calendar-loading-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes calendar-loading-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/* The shifts just loaded, fading in */
+.shift-reveal {
+  animation: shift-reveal 200ms ease-out;
+}
+
+@keyframes shift-reveal {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar-loading::after {
+    width: 100%;
+    animation: none;
+    opacity: 0.6;
+  }
+
+  .shift-reveal {
+    animation: none;
+  }
+}
