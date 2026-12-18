@@ -92,6 +92,35 @@ function TextField({
   );
 }
 
+function YesNoField({
+  id,
+  label,
+  defaultValue,
+  error,
+}: {
+  id: string;
+  label: string;
+  defaultValue: boolean | null;
+  error?: string;
+}) {
+  return (
+    <FormField id={id} label={label} error={error}>
+      <select
+        id={id}
+        name={id}
+        defaultValue={defaultValue === null ? "" : String(defaultValue)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={inputClassName}
+      >
+        <option value="">Not specified</option>
+        <option value="true">Yes</option>
+        <option value="false">No</option>
+      </select>
+    </FormField>
+  );
+}
+
 /**
  * The add-volunteer form, or with `volunteer`, the edit form for that
  * volunteer, filled in with their current details.
@@ -220,6 +249,39 @@ export default function VolunteerForm({
             className={inputClassName}
           />
         </FormField>
+        <TextField
+          id="status"
+          label="Status"
+          autoComplete="off"
+          defaultValue={volunteer?.status ?? ""}
+          error={fieldErrors.status}
+        />
+        <TextField
+          id="gender"
+          label="Gender"
+          autoComplete="off"
+          defaultValue={volunteer?.gender ?? ""}
+          error={fieldErrors.gender}
+        />
+        <TextField
+          id="frequency"
+          label="Frequency"
+          autoComplete="off"
+          defaultValue={volunteer?.frequency ?? ""}
+          error={fieldErrors.frequency}
+        />
+        <YesNoField
+          id="license"
+          label="Driver's License"
+          defaultValue={volunteer?.license ?? null}
+          error={fieldErrors.license}
+        />
+        <YesNoField
+          id="car"
+          label="Car"
+          defaultValue={volunteer?.car ?? null}
+          error={fieldErrors.car}
+        />
 
         <FormField id="languages" label="Spoken Languages">
           <div className="w-full max-w-90">

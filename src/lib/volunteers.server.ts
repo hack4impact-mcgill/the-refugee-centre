@@ -36,6 +36,11 @@ const volunteerSelect = {
   name: true,
   email: true,
   phone: true,
+  status: true,
+  gender: true,
+  frequency: true,
+  license: true,
+  car: true,
   languages: true,
   notes: true,
   positions: {

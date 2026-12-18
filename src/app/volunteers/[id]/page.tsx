@@ -35,6 +35,11 @@ const shiftsLinkClassName =
   "underline decoration-sandstone-400 underline-offset-2 hover:decoration-navy-900";
 
 /** The week, one row per day, with each window as a time chip. */
+/** `null` means the volunteer never said, which shows as an empty field. */
+function formatYesNo(value: boolean | null) {
+  return value === null ? null : value ? "Yes" : "No";
+}
+
 function AvailabilitySchedule({ windows }: { windows: AvailabilityWindow[] }) {
   return (
     <ul className="flex flex-col divide-y divide-sandstone-300 border-t border-sandstone-300">
@@ -121,6 +126,18 @@ export default async function VolunteerProfilePage({
                     )
                   }
                 />
+                <div className="grid grid-cols-3 gap-4">
+                  <DetailField label="Status" value={volunteer.status} />
+                  <DetailField label="Gender" value={volunteer.gender} />
+                  <DetailField label="Frequency" value={volunteer.frequency} />
+                </div>
+                <div className="grid grid-cols-3 gap-4">
+                  <DetailField
+                    label="Driver's license"
+                    value={formatYesNo(volunteer.license)}
+                  />
+                  <DetailField label="Car" value={formatYesNo(volunteer.car)} />
+                </div>
                 <DetailField
                   label="Spoken languages"
                   value={
