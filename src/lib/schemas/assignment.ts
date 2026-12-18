@@ -44,7 +44,7 @@ export const suggestionsQuerySchema = shiftFields
   .refine(endNotBeforeStart, endBeforeStartError);
 
 /** The most shifts POST /api/auto-assign fills at once */
-export const MAX_AUTO_ASSIGN_SHIFTS = 200;
+const MAX_AUTO_ASSIGN_SHIFTS = 200;
 
 /** The body POST /api/auto-assign accepts: the volunteers to assign to each shift */
 export const acceptAutoAssignSchema = z.object({

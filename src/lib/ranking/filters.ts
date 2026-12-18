@@ -38,7 +38,7 @@ export function noShowCount(assignments: RankingAssignment[]) {
  * The hard filters, in the order a breakdown of why nobody fits lists them
  * (see `requirementCounts`)
  */
-export const REQUIREMENTS = [
+const REQUIREMENTS = [
   "position",
   "languages",
   "availability",
@@ -49,7 +49,7 @@ export const REQUIREMENTS = [
   "weeklyCap",
 ] as const;
 
-export type Requirement = (typeof REQUIREMENTS)[number];
+type Requirement = (typeof REQUIREMENTS)[number];
 
 /** How many volunteers there are, then how many meet each requirement in turn */
 export type RequirementCount = {
@@ -57,50 +57,57 @@ export type RequirementCount = {
   count: number;
 };
 
-/** Which hard filters the volunteer passes. Pass only their assignments. */
-export function meetsRequirements(
+/**
+ * Each hard filter as a check run on demand, so `isEligible` can stop at the
+ * first that fails. Pass only the volunteer's assignments.
+ */
+function requirementChecks(
   volunteer: RankingVolunteer,
   assignments: RankingAssignment[],
   shift: RankingShift,
   config: RankingConfig,
-): Record<Requirement, boolean> {
+): Record<Requirement, () => boolean> {
   // A spot held elsewhere, offered or not, can clash with this shift or fill
   // the week.
-  const active = assignments.filter(({ status }) => isActive(status));
-
-  // Any record, e.g. one who turned it down or was taken off it
-  const isOnThisShift = assignments.some(({ shiftId }) => shiftId === shift.id);
-  const hasOverlap = active.some(
-    (assignment) =>
-      assignment.shiftId !== shift.id &&
-      assignment.shift.startTime < shift.endTime &&
-      shift.startTime < assignment.shift.endTime,
-  );
-  // An ASSIGNED volunteer is about to be sent an offer, so counts as one,
-  // unless it was picked in this batch: those offers go out together.
-  const hasPendingOffer = assignments.some(
-    ({ shiftId, status, inBatch }) =>
-      shiftId !== shift.id &&
-      !inBatch &&
-      (status === "PENDING" || status === "ASSIGNED"),
-  );
-  const shiftsThatWeek = active.filter((assignment) =>
-    isSameWeek(assignment.shift.startTime, shift.startTime, config.timeZone),
-  ).length;
+  const active = () => assignments.filter(({ status }) => isActive(status));
 
   return {
-    position: volunteer.positionIds.includes(shift.positionId),
-    languages: shift.requiredLanguages.every((language) =>
-      volunteer.languages.includes(language),
-    ),
-    availability: availabilityRanges(shift, config.timeZone).every((range) =>
-      isCovered(range, volunteer.availability),
-    ),
-    noShows: noShowCount(assignments) < config.maxNoShows,
-    notOnShift: !isOnThisShift,
-    noOverlap: !hasOverlap,
-    noPendingOffer: !hasPendingOffer,
-    weeklyCap: shiftsThatWeek < config.weeklyCap,
+    position: () => volunteer.positionIds.includes(shift.positionId),
+    languages: () =>
+      shift.requiredLanguages.every((language) =>
+        volunteer.languages.includes(language),
+      ),
+    availability: () =>
+      availabilityRanges(shift, config.timeZone).every((range) =>
+        isCovered(range, volunteer.availability),
+      ),
+    noShows: () => noShowCount(assignments) < config.maxNoShows,
+    // Any record, e.g. one who turned it down or was taken off it
+    notOnShift: () => !assignments.some(({ shiftId }) => shiftId === shift.id),
+    noOverlap: () =>
+      !active().some(
+        (assignment) =>
+          assignment.shiftId !== shift.id &&
+          assignment.shift.startTime < shift.endTime &&
+          shift.startTime < assignment.shift.endTime,
+      ),
+    // An ASSIGNED volunteer is about to be sent an offer, so counts as one,
+    // unless it was picked in this batch: those offers go out together.
+    noPendingOffer: () =>
+      !assignments.some(
+        ({ shiftId, status, inBatch }) =>
+          shiftId !== shift.id &&
+          !inBatch &&
+          (status === "PENDING" || status === "ASSIGNED"),
+      ),
+    weeklyCap: () =>
+      active().filter((assignment) =>
+        isSameWeek(
+          assignment.shift.startTime,
+          shift.startTime,
+          config.timeZone,
+        ),
+      ).length < config.weeklyCap,
   };
 }
 
@@ -111,8 +118,8 @@ export function isEligible(
   shift: RankingShift,
   config: RankingConfig,
 ) {
-  const met = meetsRequirements(volunteer, assignments, shift, config);
-  return REQUIREMENTS.every((requirement) => met[requirement]);
+  const checks = requirementChecks(volunteer, assignments, shift, config);
+  return REQUIREMENTS.every((requirement) => checks[requirement]());
 }
 
 /**
@@ -127,8 +134,9 @@ export function requirementCounts(
   config: RankingConfig,
 ): RequirementCount[] {
   const byVolunteer = groupByVolunteer(assignments);
+  // Each requirement only checks the volunteers who met the ones before it.
   let remaining = volunteers.map((volunteer) =>
-    meetsRequirements(
+    requirementChecks(
       volunteer,
       byVolunteer.get(volunteer.id) ?? [],
       shift,
@@ -138,7 +146,7 @@ export function requirementCounts(
   return [
     { requirement: "volunteers", count: remaining.length },
     ...REQUIREMENTS.map((requirement) => {
-      remaining = remaining.filter((met) => met[requirement]);
+      remaining = remaining.filter((checks) => checks[requirement]());
       return { requirement, count: remaining.length };
     }),
   ];

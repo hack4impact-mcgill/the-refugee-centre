@@ -13,10 +13,10 @@ import type {
 } from "./types";
 
 /** A shift to fill, and how many of its spots are open */
-export type ShiftToFill = { shift: RankingShift; spots: number };
+type ShiftToFill = { shift: RankingShift; spots: number };
 
 /** The most alternates a planned shift offers */
-export const MAX_ALTERNATES = 10;
+const MAX_ALTERNATES = 10;
 
 /**
  * Who a batch puts on a shift, best first, at most its open spots, then the
@@ -24,16 +24,12 @@ export const MAX_ALTERNATES = 10;
  * swapping in. When fewer than its spots, `requirements` says how many
  * volunteers meet each one in turn.
  */
-export type PlannedShift = {
+type PlannedShift = {
   shiftId: string;
   volunteerIds: string[];
   alternates: string[];
   requirements?: RequirementCount[];
 };
-
-const byStart = (a: ShiftToFill, b: ShiftToFill) =>
-  a.shift.startTime.getTime() - b.shift.startTime.getTime() ||
-  a.shift.id.localeCompare(b.shift.id);
 
 /**
  * Fills several shifts at once, with the same rules as one at a time. The
@@ -52,8 +48,15 @@ export function planAssignments(
   now: Date,
   config: RankingConfig,
 ): PlannedShift[] {
+  const byStart = [...shifts].sort(
+    (a, b) =>
+      a.shift.startTime.getTime() - b.shift.startTime.getTime() ||
+      a.shift.id.localeCompare(b.shift.id),
+  );
+  // Picks only add assignments, so nobody becomes eligible later in the
+  // batch: ranking these is enough.
   const byVolunteer = groupByVolunteer(assignments);
-  const eligibleCount = new Map(
+  const eligible = new Map(
     shifts.map(({ shift }) => [
       shift.id,
       volunteers.filter((volunteer) =>
@@ -63,21 +66,23 @@ export function planAssignments(
           shift,
           config,
         ),
-      ).length,
+      ),
     ]),
   );
-  const hardestFirst = [...shifts].sort(
+  // A stable sort, so ties stay earliest first
+  const hardestFirst = [...byStart].sort(
     (a, b) =>
-      eligibleCount.get(a.shift.id)! - eligibleCount.get(b.shift.id)! ||
-      byStart(a, b),
+      eligible.get(a.shift.id)!.length - eligible.get(b.shift.id)!.length,
   );
 
   const planned = [...assignments];
+  const rank = (shift: RankingShift) =>
+    rankVolunteers(eligible.get(shift.id)!, planned, shift, now, config).map(
+      ({ volunteerId }) => volunteerId,
+    );
   const picks = new Map<string, string[]>();
   for (const { shift, spots } of hardestFirst) {
-    const volunteerIds = rankVolunteers(volunteers, planned, shift, now, config)
-      .slice(0, spots)
-      .map(({ volunteerId }) => volunteerId);
+    const volunteerIds = rank(shift).slice(0, spots);
     picks.set(shift.id, volunteerIds);
     for (const volunteerId of volunteerIds) {
       planned.push({
@@ -93,14 +98,12 @@ export function planAssignments(
 
   // Against the whole batch, which leaves out the shift's own picks too (they
   // are on it already)
-  return [...shifts].sort(byStart).map(({ shift, spots }) => {
+  return byStart.map(({ shift, spots }) => {
     const volunteerIds = picks.get(shift.id)!;
     return {
       shiftId: shift.id,
       volunteerIds,
-      alternates: rankVolunteers(volunteers, planned, shift, now, config)
-        .slice(0, MAX_ALTERNATES)
-        .map(({ volunteerId }) => volunteerId),
+      alternates: rank(shift).slice(0, MAX_ALTERNATES),
       ...(volunteerIds.length < spots && {
         requirements: requirementCounts(volunteers, planned, shift, config),
       }),

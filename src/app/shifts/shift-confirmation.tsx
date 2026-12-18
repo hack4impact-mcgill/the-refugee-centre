@@ -14,6 +14,7 @@ import {
 } from "@/lib/assignments";
 import { DEFAULT_OFFER_TEMPLATE, type OfferTemplate } from "@/lib/offer-email";
 import type { SendOffers } from "@/lib/schemas/assignment";
+import { fetchJson, sendJson } from "./fetch-json";
 import OfferEmails from "./offer-emails";
 import TemplateEditor, { smallButtonClassName } from "./template-editor";
 import { EMPTY_ROW } from "./volunteer-assignments";
@@ -34,7 +35,7 @@ function dayLabel(date: Date) {
 }
 
 /** "9:15", "13:00" */
-export function timeLabel(date: Date) {
+function timeLabel(date: Date) {
   return `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
@@ -51,10 +52,33 @@ export function byDay<T extends { start: string }>(shifts: T[]) {
   return [...days.values()];
 }
 
-async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json();
+/** A shift's row label: "9:15 – 10:15 · Language Lesson", or just the position when all day */
+export function ShiftLabel({
+  shift,
+  className = "",
+}: {
+  shift: { start: string; end: string; allDay: boolean; position: string };
+  className?: string;
+}) {
+  return (
+    <p
+      className={`flex w-100 shrink-0 gap-2 text-body1 whitespace-nowrap text-black ${className}`}
+    >
+      {!shift.allDay && (
+        <>
+          <span>
+            {timeLabel(new Date(shift.start))}
+            {"  –  "}
+            {timeLabel(new Date(shift.end))}
+          </span>
+          <span aria-hidden className="text-body2 font-black text-navy-900">
+            ·
+          </span>
+        </>
+      )}
+      <span className="truncate">{shift.position}</span>
+    </p>
+  );
 }
 
 /** A volunteer on a shift, as a chip: their name opens it, × removes them */
@@ -176,8 +200,12 @@ export default function ShiftConfirmation({
       end: range.end.toISOString(),
     });
     Promise.all([
-      getJson<UnsentShift[]>(`/api/offers?${params}`, controller.signal),
-      getJson<OfferTemplate>("/api/offers/template", controller.signal),
+      fetchJson<UnsentShift[]>(`/api/offers?${params}`, {
+        signal: controller.signal,
+      }),
+      fetchJson<OfferTemplate>("/api/offers/template", {
+        signal: controller.signal,
+      }),
     ])
       .then(([loadedShifts, loadedTemplate]) => {
         setSavedTemplate(loadedTemplate);
@@ -247,13 +275,9 @@ export default function ShiftConfirmation({
     );
     setSending(true);
     try {
-      const response = await fetch("/api/offers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ offers } satisfies SendOffers),
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const { sent }: { sent: number } = await response.json();
+      const { sent } = await sendJson<{ sent: number }>("/api/offers", "POST", {
+        offers,
+      } satisfies SendOffers);
       toast.success("Emails marked as sent", {
         description: `${volunteerCount(sent)} marked Pending`,
       });
@@ -308,24 +332,7 @@ export default function ShiftConfirmation({
               <ul className="flex flex-col gap-2">
                 {day.shifts.map((shift) => (
                   <li key={shift.id} className="flex items-start gap-3">
-                    <p className="flex w-100 shrink-0 gap-2 text-body1 whitespace-nowrap text-black">
-                      {!shift.allDay && (
-                        <>
-                          <span>
-                            {timeLabel(new Date(shift.start))}
-                            {"  –  "}
-                            {timeLabel(new Date(shift.end))}
-                          </span>
-                          <span
-                            aria-hidden
-                            className="text-body2 font-black text-navy-900"
-                          >
-                            ·
-                          </span>
-                        </>
-                      )}
-                      <span className="truncate">{shift.position}</span>
-                    </p>
+                    <ShiftLabel shift={shift} />
                     <ul
                       aria-label={`Recipients for ${shift.position}`}
                       className="flex min-w-0 flex-1 flex-wrap items-center gap-2"

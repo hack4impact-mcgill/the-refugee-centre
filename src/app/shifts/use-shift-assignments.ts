@@ -15,12 +15,13 @@ import {
 import type { RequirementCount } from "@/lib/ranking/filters";
 import type { RankingShift } from "@/lib/ranking/types";
 import type { AssignmentChange, StatusChange } from "@/lib/schemas/assignment";
+import { fetchJson, sendJson } from "./fetch-json";
 
 /** Auto-assign's toasts replace each other rather than stack */
 const AUTO_ASSIGN_TOAST = "auto-assign";
 
 /** Why auto-assign placed nobody, for the tab's dialog */
-export type AutoAssignProblem =
+type AutoAssignProblem =
   { kind: "noMatches"; requirements: RequirementCount[] } | { kind: "failed" };
 
 /** Up to `limit` suggested volunteers for the shift as the popup shows it */
@@ -39,24 +40,16 @@ async function fetchSuggestions(
   for (const language of shift.requiredLanguages) {
     query.append("requiredLanguages", language);
   }
-  const response = await fetch(`/api/shifts/${shiftId}/suggestions?${query}`);
-  if (!response.ok) throw new Error(await response.text());
-  return response.json();
+  return fetchJson(`/api/shifts/${shiftId}/suggestions?${query}`);
 }
 
 /** Sends a JSON change to the assignments API */
-async function send(
+function send(
   url: string,
   method: "POST" | "DELETE" | "PATCH",
   body: AssignmentChange | StatusChange,
 ): Promise<AssignmentsResult> {
-  const response = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json();
+  return sendJson(url, method, body);
 }
 
 function changeAssignments(

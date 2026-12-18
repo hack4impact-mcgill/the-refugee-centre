@@ -24,7 +24,11 @@ import {
 import type { RequirementCount } from "@/lib/ranking/filters";
 import { searchByName } from "@/lib/search";
 import type { ShiftDraft } from "@/lib/shifts";
-import { AutoAssignErrorDialog, NoMatchesDialog } from "./auto-assign-dialogs";
+import {
+  AutoAssignErrorDialog,
+  NoMatchesDialog,
+  primaryButtonClassName,
+} from "./auto-assign-dialogs";
 import EmptyRow, { useEmptyRows } from "./empty-row";
 import { reducedMotion } from "./popup-motion";
 import type { ShiftAssignments } from "./use-shift-assignments";
@@ -178,7 +182,7 @@ export default function VolunteerAssignments({
   volunteers,
   state,
   highlightedRow = null,
-  onShowShiftInfo,
+  onChangeRequirement,
 }: {
   draft: ShiftDraft;
   /** Every volunteer, alphabetically */
@@ -186,8 +190,8 @@ export default function VolunteerAssignments({
   state: ShiftAssignments;
   /** A volunteer's id or EMPTY_ROW, to `highlight` when the tab opens */
   highlightedRow?: string | null;
-  /** Switches to the Shift information tab, to change the time or position */
-  onShowShiftInfo: () => void;
+  /** Shows where to change a requirement nobody met */
+  onChangeRequirement: (requirement: RequirementCount["requirement"]) => void;
 }) {
   const id = useId();
   const searchId = `${id}-search`;
@@ -345,11 +349,7 @@ export default function VolunteerAssignments({
   /** From the no-matches dialog: to the field behind the unmet requirement */
   function changeRequirements(requirement: RequirementCount["requirement"]) {
     state.dismissAutoAssignProblem();
-    if (requirement === "languages") {
-      document.getElementById("shift-required-languages")?.focus();
-    } else {
-      onShowShiftInfo();
-    }
+    onChangeRequirement(requirement);
   }
 
   function chooseManually() {
@@ -503,7 +503,7 @@ export default function VolunteerAssignments({
             aria-busy={suggesting || undefined}
             title={autoAssignBlocker ?? undefined}
             onClick={runAutoAssign}
-            className="h-9.5 shrink-0 cursor-pointer rounded-lg bg-navy-900 px-3 text-body1 text-white transition-colors hover:bg-navy-800 disabled:cursor-not-allowed disabled:bg-navy-400 disabled:text-navy-900 aria-busy:cursor-wait aria-busy:opacity-70"
+            className={`${primaryButtonClassName} shrink-0 disabled:cursor-not-allowed disabled:bg-navy-400 disabled:text-navy-900 aria-busy:cursor-wait aria-busy:opacity-70`}
           >
             {suggesting ? "Auto-assigning…" : "Auto-assign volunteers"}
           </button>

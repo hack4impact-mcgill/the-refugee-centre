@@ -375,20 +375,6 @@ function formatDuration(start: Date, end: Date) {
   return `${minutes} min`;
 }
 
-/** "Tue, Jan 27, 9:15 AM – 10:15 AM", or an all-day shift's days */
-export function formatWhen({
-  start,
-  end,
-  allDay,
-}: Pick<ShiftDraft, "start" | "end" | "allDay">) {
-  if (allDay) {
-    const last = lastAllDayDate(end);
-    if (isSameDay(start, last)) return shortDayFormat.format(start);
-    return `${shortDayFormat.format(start)} – ${shortDayFormat.format(last)}`;
-  }
-  return `${shortDayFormat.format(start)}, ${timeFormat.format(start)} – ${timeFormat.format(end)}`;
-}
-
 export function summarizeShift(event: ShiftEvent) {
   return `${event.title} · ${shortDayFormat.format(new Date(event.start))}`;
 }

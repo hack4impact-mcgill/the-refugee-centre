@@ -27,55 +27,45 @@ export class InvalidAssignmentError extends Error {}
 
 const ALREADY_ON_SHIFT = "Some of those volunteers are already on this shift.";
 
+/** What the ranking and the popup's search need of a volunteer */
+const volunteerFields = {
+  id: true,
+  name: true,
+  languages: true,
+  positions: { select: { positionId: true } },
+  availability: {
+    select: { day: true, startMinute: true, endMinute: true },
+  },
+} satisfies Prisma.VolunteerSelect;
+
+function withPositionIds<T extends { positions: { positionId: string }[] }>({
+  positions,
+  ...volunteer
+}: T) {
+  return {
+    ...volunteer,
+    positionIds: positions.map(({ positionId }) => positionId),
+  };
+}
+
 /** Every volunteer, alphabetically, for the shift popup's search. */
 export async function getVolunteerOptions(): Promise<VolunteerOption[]> {
   if (!(await isSignedIn())) redirect("/login");
-  return findVolunteerOptions();
-}
-
-async function findVolunteerOptions(): Promise<VolunteerOption[]> {
   const volunteers = await prisma.volunteer.findMany({
     orderBy: { name: "asc" },
-    select: {
-      id: true,
-      name: true,
-      languages: true,
-      positions: { select: { positionId: true } },
-      availability: {
-        select: { day: true, startMinute: true, endMinute: true },
-      },
-    },
+    select: volunteerFields,
   });
-  return volunteers.map(({ positions, ...volunteer }) => ({
-    ...volunteer,
-    positionIds: positions.map(({ positionId }) => positionId),
-  }));
+  return volunteers.map(withPositionIds);
 }
 
 /** The volunteers auto-assign can pick from: all but those marked inactive */
 async function findRankingVolunteers() {
   const volunteers = await prisma.volunteer.findMany({
-    select: {
-      id: true,
-      name: true,
-      status: true,
-      languages: true,
-      positions: { select: { positionId: true } },
-      availability: {
-        select: { day: true, startMinute: true, endMinute: true },
-      },
-    },
+    select: { ...volunteerFields, status: true },
   });
-  return volunteers.flatMap(({ positions, status, ...volunteer }) =>
-    isInactive(status)
-      ? []
-      : [
-          {
-            ...volunteer,
-            positionIds: positions.map(({ positionId }) => positionId),
-          },
-        ],
-  );
+  return volunteers
+    .filter(({ status }) => !isInactive(status))
+    .map(withPositionIds);
 }
 
 /**
@@ -137,6 +127,21 @@ export async function getSuggestions(
       RANKING_CONFIG,
     ),
   };
+}
+
+/** How many of a shift's spots are taken (see `ACTIVE_STATUSES`), as `_count` */
+const takenSpots = {
+  select: {
+    assignments: { where: { status: { in: [...ACTIVE_STATUSES] } } },
+  },
+} satisfies Prisma.ShiftCountOutputTypeDefaultArgs;
+
+/** Spots on a shift no volunteer holds */
+function openSpotsOf(shift: {
+  volunteersNeeded: number;
+  _count: { assignments: number };
+}) {
+  return Math.max(0, shift.volunteersNeeded - shift._count.assignments);
 }
 
 /** A shift's assignments as the popup lists them: withdrawn ones aside, in the order assigned */
@@ -219,7 +224,14 @@ export function assignVolunteers(
   volunteerIds: string[],
 ): Promise<AssignmentsResult | null> {
   return alreadyOnShiftAsInvalid(
-    prisma.$transaction((tx) => assign(tx, shiftId, volunteerIds)),
+    prisma.$transaction(async (tx) => {
+      const volunteersNeeded = await addAssignments(tx, shiftId, volunteerIds);
+      if (volunteersNeeded === null) return null;
+      return {
+        volunteersNeeded,
+        assignments: await listAssignments(tx, shiftId),
+      } satisfies AssignmentsResult;
+    }),
   );
 }
 
@@ -238,7 +250,11 @@ async function alreadyOnShiftAsInvalid<T>(saving: Promise<T>) {
   }
 }
 
-async function assign(tx: Tx, shiftId: string, volunteerIds: string[]) {
+/**
+ * `assignVolunteers` without listing the result: returns the shift's
+ * preferred number of volunteers now, or null when there's no such shift.
+ */
+async function addAssignments(tx: Tx, shiftId: string, volunteerIds: string[]) {
   const shift = await tx.shift.findUnique({
     where: { id: shiftId },
     select: { volunteersNeeded: true },
@@ -280,14 +296,7 @@ async function assign(tx: Tx, shiftId: string, volunteerIds: string[]) {
       .map((volunteerId) => ({ shiftId, volunteerId, status: "ASSIGNED" })),
   });
 
-  return {
-    volunteersNeeded: await fitVolunteersNeeded(
-      tx,
-      shiftId,
-      shift.volunteersNeeded,
-    ),
-    assignments: await listAssignments(tx, shiftId),
-  } satisfies AssignmentsResult;
+  return fitVolunteersNeeded(tx, shiftId, shift.volunteersNeeded);
 }
 
 /**
@@ -303,38 +312,31 @@ export async function getAutoAssignPlan({
   end: Date;
 }): Promise<AutoAssignShift[]> {
   const now = new Date();
-  const shifts = await prisma.shift.findMany({
-    where: {
-      startTime: { gte: start, lt: end, gt: now },
-    },
-    select: {
-      id: true,
-      startTime: true,
-      endTime: true,
-      allDay: true,
-      positionId: true,
-      requiredLanguages: true,
-      volunteersNeeded: true,
-      position: { select: { name: true } },
-      _count: {
-        select: {
-          assignments: { where: { status: { in: [...ACTIVE_STATUSES] } } },
-        },
+  const [shifts, volunteers] = await Promise.all([
+    prisma.shift.findMany({
+      where: {
+        startTime: { gte: start, lt: end, gt: now },
       },
-    },
-  });
+      select: {
+        id: true,
+        startTime: true,
+        endTime: true,
+        allDay: true,
+        positionId: true,
+        requiredLanguages: true,
+        volunteersNeeded: true,
+        position: { select: { name: true } },
+        _count: takenSpots,
+      },
+    }),
+    findRankingVolunteers(),
+  ]);
   const open = shifts
-    .map((shift) => ({
-      ...shift,
-      openSpots: shift.volunteersNeeded - shift._count.assignments,
-    }))
+    .map((shift) => ({ ...shift, openSpots: openSpotsOf(shift) }))
     .filter(({ openSpots }) => openSpots > 0);
   if (!open.length) return [];
 
-  const [volunteers, assignments] = await Promise.all([
-    findRankingVolunteers(),
-    findRankingAssignments(open.map(({ id }) => id)),
-  ]);
+  const assignments = await findRankingAssignments(open.map(({ id }) => id));
   const plans = planAssignments(
     volunteers,
     assignments,
@@ -359,7 +361,7 @@ export async function getAutoAssignPlan({
       openSpots: shift.openSpots,
       volunteers: named(volunteerIds),
       alternates: named(alternates),
-      ...(requirements && { requirements }),
+      requirements,
     };
   });
 }
@@ -376,7 +378,7 @@ export function acceptAutoAssign(
   return alreadyOnShiftAsInvalid(
     prisma.$transaction(async (tx) => {
       for (const { shiftId, volunteerIds } of assignments) {
-        if (!(await assign(tx, shiftId, volunteerIds))) {
+        if ((await addAssignments(tx, shiftId, volunteerIds)) === null) {
           throw new InvalidAssignmentError(
             "One of those shifts was deleted. Refresh and try again.",
           );
@@ -424,11 +426,7 @@ export async function getUnsentOffers({
       address: true,
       volunteersNeeded: true,
       position: { select: { name: true } },
-      _count: {
-        select: {
-          assignments: { where: { status: { in: [...ACTIVE_STATUSES] } } },
-        },
-      },
+      _count: takenSpots,
       assignments: {
         where: { status: "ASSIGNED" },
         orderBy: [{ createdAt: "asc" }, { volunteer: { name: "asc" } }],
@@ -448,7 +446,7 @@ export async function getUnsentOffers({
       location: shift.location,
       address: shift.address,
       volunteers: shift.assignments.map(({ volunteer }) => volunteer),
-      openSpots: Math.max(0, shift.volunteersNeeded - shift._count.assignments),
+      openSpots: openSpotsOf(shift),
     }))
     .filter(({ volunteers, openSpots }) => volunteers.length || openSpots);
 }

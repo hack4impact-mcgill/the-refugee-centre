@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { BsX } from "react-icons/bs";
 import { toast } from "@/components/toast";
 import { volunteerCount, type AutoAssignShift } from "@/lib/assignments";
@@ -10,11 +17,17 @@ import {
   AutoAssignLoadingDialog,
   RequirementList,
 } from "./auto-assign-dialogs";
+import { fetchJson, sendJson } from "./fetch-json";
+import {
+  footerButtonClassName,
+  primaryClassName,
+  secondaryClassName,
+} from "./offer-emails";
 import {
   byDay,
   EmptySlotChip,
   RecipientChip,
-  timeLabel,
+  ShiftLabel,
 } from "./shift-confirmation";
 
 type Person = { id: string; name: string };
@@ -25,14 +38,17 @@ type Slots = Record<string, (Person | null)[]>;
 /** The slot a picker is open for: an index past the last adds a volunteer */
 type Picking = { shiftId: string; index: number };
 
-const ONE_SHIFT_AT_A_TIME =
-  "If this keeps happening, you can still assign volunteers one shift at a time.";
+/** What both of its error dialogs say */
+const ERROR_TEXT = {
+  title: "Couldn't assign shifts",
+  hint: "If this keeps happening, you can still assign volunteers one shift at a time.",
+};
 
 function overlaps(a: AutoAssignShift, b: AutoAssignShift) {
   return a.start < b.end && b.start < a.end;
 }
 
-/** Lists who can take a spot; closes on Escape or a click outside it */
+/** Lists who can take a spot; closes on a click outside it */
 function VolunteerPicker({
   options,
   onPick,
@@ -45,21 +61,12 @@ function VolunteerPicker({
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      // The confirmation leaves a handled Escape alone.
-      event.preventDefault();
-      onClose();
-    }
     function handlePointerDown(event: PointerEvent) {
       if (!ref.current?.contains(event.target as Node)) onClose();
     }
-    document.addEventListener("keydown", handleKeyDown, true);
     document.addEventListener("pointerdown", handlePointerDown, true);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown, true);
+    return () =>
       document.removeEventListener("pointerdown", handlePointerDown, true);
-    };
   }, [onClose]);
 
   return (
@@ -127,11 +134,9 @@ export default function AutoAssignConfirmation({
       start: range.start.toISOString(),
       end: range.end.toISOString(),
     });
-    fetch(`/api/auto-assign?${params}`, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(await response.text());
-        return response.json() as Promise<AutoAssignShift[]>;
-      })
+    fetchJson<AutoAssignShift[]>(`/api/auto-assign?${params}`, {
+      signal: controller.signal,
+    })
       .then((loaded) => {
         if (!loaded.length) {
           toast.info("No open spots to fill", {
@@ -145,12 +150,10 @@ export default function AutoAssignConfirmation({
           Object.fromEntries(
             loaded.map((shift) => [
               shift.id,
-              [
-                ...shift.volunteers,
-                ...Array<null>(
-                  Math.max(0, shift.openSpots - shift.volunteers.length),
-                ).fill(null),
-              ],
+              Array.from(
+                { length: shift.openSpots },
+                (_, index) => shift.volunteers[index] ?? null,
+              ),
             ]),
           ),
         );
@@ -166,26 +169,32 @@ export default function AutoAssignConfirmation({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [range, attempt]);
 
-  // Escape closes, unless a picker or dialog over it handled it
+  // Escape closes the picker, or else the confirmation. The error dialog
+  // closes itself.
   useEffect(() => {
     if (!plan) return;
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented || accepting) return;
-      onClose();
+      if (event.key !== "Escape" || acceptError || accepting) return;
+      if (picking) setPicking(null);
+      else onClose();
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [plan, accepting, onClose]);
+  }, [plan, picking, acceptError, accepting, onClose]);
 
+  /** The volunteers in a shift's spots */
+  const filledIds = useCallback(
+    (shiftId: string) =>
+      (slots[shiftId] ?? []).flatMap((person) => (person ? [person.id] : [])),
+    [slots],
+  );
   const toAssign = useMemo(
     () =>
       (plan ?? []).flatMap((shift) => {
-        const volunteerIds = (slots[shift.id] ?? []).flatMap((person) =>
-          person ? [person.id] : [],
-        );
+        const volunteerIds = filledIds(shift.id);
         return volunteerIds.length ? [{ shiftId: shift.id, volunteerIds }] : [];
       }),
-    [plan, slots],
+    [plan, filledIds],
   );
   const assignmentCount = toAssign.reduce(
     (count, { volunteerIds }) => count + volunteerIds.length,
@@ -201,15 +210,12 @@ export default function AutoAssignConfirmation({
     const taken = new Set(
       (plan ?? [])
         .filter((other) => other.id === shift.id || overlaps(other, shift))
-        .flatMap((other) => slots[other.id] ?? [])
-        .flatMap((person) => (person ? [person.id] : [])),
+        .flatMap((other) => filledIds(other.id)),
     );
-    const seen = new Set<string>();
-    return [...shift.volunteers, ...shift.alternates].filter(({ id }) => {
-      if (taken.has(id) || seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    });
+    // The ranking never offers its own picks as alternates.
+    return [...shift.volunteers, ...shift.alternates].filter(
+      ({ id }) => !taken.has(id),
+    );
   }
 
   function setSlot(shiftId: string, index: number, person: Person | null) {
@@ -225,15 +231,11 @@ export default function AutoAssignConfirmation({
     setAccepting(true);
     setAcceptError(false);
     try {
-      const response = await fetch("/api/auto-assign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assignments: toAssign,
-        } satisfies AcceptAutoAssign),
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const { assigned }: { assigned: number } = await response.json();
+      const { assigned } = await sendJson<{ assigned: number }>(
+        "/api/auto-assign",
+        "POST",
+        { assignments: toAssign } satisfies AcceptAutoAssign,
+      );
       toast.success(`${volunteerCount(assigned)} assigned`, {
         description: "Send their offer emails when you're ready.",
       });
@@ -249,8 +251,7 @@ export default function AutoAssignConfirmation({
   if (loadError) {
     return (
       <AutoAssignErrorDialog
-        title="Couldn't assign shifts"
-        hint={ONE_SHIFT_AT_A_TIME}
+        {...ERROR_TEXT}
         onCancel={onClose}
         onRetry={() => {
           setLoadError(false);
@@ -301,24 +302,7 @@ export default function AutoAssignConfirmation({
                       setPicking({ shiftId: shift.id, index });
                     return (
                       <li key={shift.id} className="flex items-start gap-3">
-                        <p className="flex w-100 shrink-0 gap-2 py-1 text-body1 whitespace-nowrap text-black">
-                          {!shift.allDay && (
-                            <>
-                              <span>
-                                {timeLabel(new Date(shift.start))}
-                                {"  –  "}
-                                {timeLabel(new Date(shift.end))}
-                              </span>
-                              <span
-                                aria-hidden
-                                className="text-body2 font-black text-navy-900"
-                              >
-                                ·
-                              </span>
-                            </>
-                          )}
-                          <span className="truncate">{shift.position}</span>
-                        </p>
+                        <ShiftLabel shift={shift} className="py-1" />
                         <div className="flex min-w-0 flex-1 flex-col gap-2">
                           <div className="relative">
                             <ul
@@ -417,7 +401,7 @@ export default function AutoAssignConfirmation({
             type="button"
             onClick={onClose}
             disabled={accepting}
-            className="flex cursor-pointer items-center rounded-lg border border-navy-900 px-2.5 py-2 text-body1 leading-5.5 text-navy-900 transition-colors hover:bg-sandstone-200 disabled:cursor-not-allowed disabled:opacity-50"
+            className={`${footerButtonClassName} ${secondaryClassName}`}
           >
             Cancel
           </button>
@@ -427,7 +411,7 @@ export default function AutoAssignConfirmation({
             onClick={accept}
             disabled={!assignmentCount || accepting}
             aria-busy={accepting || undefined}
-            className="flex flex-1 cursor-pointer items-center justify-center rounded-lg bg-navy-900 px-2.5 py-2 text-body1 leading-5.5 text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait"
+            className={`${footerButtonClassName} ${primaryClassName} flex-1`}
           >
             {accepting
               ? "Assigning…"
@@ -438,8 +422,7 @@ export default function AutoAssignConfirmation({
 
       {acceptError && (
         <AutoAssignErrorDialog
-          title="Couldn't assign shifts"
-          hint={ONE_SHIFT_AT_A_TIME}
+          {...ERROR_TEXT}
           onCancel={() => setAcceptError(false)}
           onRetry={accept}
         />

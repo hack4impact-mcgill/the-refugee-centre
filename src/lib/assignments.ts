@@ -9,11 +9,7 @@ import type { RequirementCount } from "@/lib/ranking/filters";
 import type { AvailabilityWindow } from "@/lib/ranking/types";
 
 // In their own module so the ranking can use them without importing this one
-export {
-  ACTIVE_STATUSES,
-  isActive,
-  type ActiveStatus,
-} from "@/lib/assignment-status";
+export { ACTIVE_STATUSES, isActive } from "@/lib/assignment-status";
 
 /**
  * Statuses the shift popup lists, in the order its status menu offers them.

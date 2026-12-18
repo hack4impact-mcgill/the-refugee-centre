@@ -5,17 +5,17 @@ import { BsCheck, BsExclamationCircle, BsX } from "react-icons/bs";
 import type { Language } from "@/generated/prisma/enums";
 import { RANKING_CONFIG } from "@/lib/ranking/config";
 import type { RequirementCount } from "@/lib/ranking/filters";
-import { formatWhen } from "@/lib/shifts";
+import { formatShiftWhen } from "@/lib/shift-history";
 
-const outlineButtonClassName =
+export const outlineButtonClassName =
   "h-9.5 cursor-pointer rounded-lg border border-navy-900 px-3 text-body1 text-navy-900 transition-colors hover:bg-sandstone-300";
-const primaryButtonClassName =
+export const primaryButtonClassName =
   "h-9.5 cursor-pointer rounded-lg bg-navy-900 px-3 text-body1 text-white transition-colors hover:bg-navy-800";
 
 const languageList = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** The shift a dialog is about */
-export type DialogShift = {
+type DialogShift = {
   positionName: string;
   start: Date;
   end: Date;
@@ -24,9 +24,16 @@ export type DialogShift = {
 };
 
 /**
- * A dialog over the page. In the shift popup, render it inside the popup: a
- * click outside the popup closes it. Escape closes the dialog rather than
- * what it's over.
+ * "Tue, Jan 27, 2026 · 9:15 AM – 10:15 AM", as the Send emails dialog says
+ * it, in the time zone the ranking checks availability in
+ */
+function when({ start, end, allDay }: DialogShift) {
+  return formatShiftWhen({ startTime: start, endTime: end, allDay });
+}
+
+/**
+ * A dialog over the page, closed by Escape. What it's over should ignore
+ * Escape while it's open (the shift popup's `suspended`).
  */
 function Dialog({
   role = "alertdialog",
@@ -45,14 +52,10 @@ function Dialog({
 }) {
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      // What it's over leaves a handled Escape alone (shift-popup.tsx).
-      event.preventDefault();
-      onClose();
+      if (event.key === "Escape") onClose();
     }
-    // Before the popup's own listener
-    document.addEventListener("keydown", handleKeyDown, true);
-    return () => document.removeEventListener("keydown", handleKeyDown, true);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
   return (
@@ -83,7 +86,7 @@ function requirementLabel(
     case "languages":
       return `Speak ${languageList.format(shift.requiredLanguages)} (required)`;
     case "availability":
-      return `Available ${formatWhen(shift)}`;
+      return `Available ${when(shift)}`;
     case "noShows":
       return `Fewer than ${RANKING_CONFIG.maxNoShows} no-shows`;
     case "notOnShift":
@@ -183,7 +186,7 @@ export function NoMatchesDialog({
       </h2>
       <p id={messageId} className="text-body1 text-navy-900">
         Nobody matches every requirement for {shift.positionName} on{" "}
-        {formatWhen(shift)}.
+        {when(shift)}.
       </p>
       <RequirementList requirements={requirements} shift={shift} />
       <div className="flex items-center gap-2.5">
