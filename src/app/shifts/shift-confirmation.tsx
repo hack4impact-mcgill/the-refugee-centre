@@ -14,6 +14,7 @@ import {
 } from "@/lib/assignments";
 import { DEFAULT_OFFER_TEMPLATE, type OfferTemplate } from "@/lib/offer-email";
 import type { SendOffers } from "@/lib/schemas/assignment";
+import { fetchJson, sendJson } from "./fetch-json";
 import OfferEmails from "./offer-emails";
 import TemplateEditor, { smallButtonClassName } from "./template-editor";
 import { EMPTY_ROW } from "./volunteer-assignments";
@@ -39,8 +40,8 @@ function timeLabel(date: Date) {
 }
 
 /** The shifts grouped by the day they start on, in order */
-function byDay(shifts: UnsentShift[]) {
-  const days = new Map<string, { label: string; shifts: UnsentShift[] }>();
+export function byDay<T extends { start: string }>(shifts: T[]) {
+  const days = new Map<string, { label: string; shifts: T[] }>();
   for (const shift of shifts) {
     const start = new Date(shift.start);
     const key = start.toDateString();
@@ -51,20 +52,48 @@ function byDay(shifts: UnsentShift[]) {
   return [...days.values()];
 }
 
-async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json();
+/** A shift's row label: "9:15 – 10:15 · Language Lesson", or just the position when all day */
+export function ShiftLabel({
+  shift,
+  className = "",
+}: {
+  shift: { start: string; end: string; allDay: boolean; position: string };
+  className?: string;
+}) {
+  return (
+    <p
+      className={`flex w-100 shrink-0 gap-2 text-body1 whitespace-nowrap text-black ${className}`}
+    >
+      {!shift.allDay && (
+        <>
+          <span>
+            {timeLabel(new Date(shift.start))}
+            {"  –  "}
+            {timeLabel(new Date(shift.end))}
+          </span>
+          <span aria-hidden className="text-body2 font-black text-navy-900">
+            ·
+          </span>
+        </>
+      )}
+      <span className="truncate">{shift.position}</span>
+    </p>
+  );
 }
 
-function RecipientChip({
+/** A volunteer on a shift, as a chip: their name opens it, × removes them */
+export function RecipientChip({
   name,
   onOpen,
+  openLabel = `Show ${name} on the shift`,
   onRemove,
+  removeLabel = `Don't email ${name}`,
 }: {
   name: string;
   onOpen: () => void;
+  openLabel?: string;
   onRemove: () => void;
+  removeLabel?: string;
 }) {
   return (
     <li className="flex items-center rounded-3xl border border-yellow-500 bg-yellow-200 pr-2 text-yellow-900 transition-[filter] hover:brightness-95">
@@ -73,7 +102,7 @@ function RecipientChip({
         onClick={onOpen}
         // The whole name, as only the first is shown
         title={name}
-        aria-label={`Show ${name} on the shift`}
+        aria-label={openLabel}
         className="flex cursor-pointer items-center gap-1.5 rounded-l-3xl py-1 pr-1.5 pl-1"
       >
         <Avatar className="bg-yellow-400">{initialsOf(name)}</Avatar>
@@ -81,7 +110,7 @@ function RecipientChip({
       </button>
       <button
         type="button"
-        aria-label={`Don't email ${name}`}
+        aria-label={removeLabel}
         onClick={onRemove}
         className="flex cursor-pointer items-center rounded-full text-orange-500 transition-opacity hover:opacity-70"
       >
@@ -91,18 +120,27 @@ function RecipientChip({
   );
 }
 
-/** A spot on the shift that nobody has been assigned */
-function EmptySlotChip({ onOpen }: { onOpen: () => void }) {
+/** A spot on the shift that nobody has been assigned, labelled `text` or not */
+export function EmptySlotChip({
+  onOpen,
+  label = "Add a volunteer",
+  text,
+}: {
+  onOpen: () => void;
+  label?: string;
+  text?: string;
+}) {
   return (
     <li className="flex">
       <button
         type="button"
         onClick={onOpen}
-        title="Add a volunteer"
-        aria-label="Add a volunteer"
+        title={label}
+        aria-label={label}
         className={`flex cursor-pointer items-center gap-1.5 rounded-3xl border py-1 pr-2 pl-1 transition-[filter] hover:brightness-95 ${emptySlotClassName}`}
       >
         <EmptySlotIcon />
+        {text && <span className="text-body2">{text}</span>}
       </button>
     </li>
   );
@@ -162,8 +200,12 @@ export default function ShiftConfirmation({
       end: range.end.toISOString(),
     });
     Promise.all([
-      getJson<UnsentShift[]>(`/api/offers?${params}`, controller.signal),
-      getJson<OfferTemplate>("/api/offers/template", controller.signal),
+      fetchJson<UnsentShift[]>(`/api/offers?${params}`, {
+        signal: controller.signal,
+      }),
+      fetchJson<OfferTemplate>("/api/offers/template", {
+        signal: controller.signal,
+      }),
     ])
       .then(([loadedShifts, loadedTemplate]) => {
         setSavedTemplate(loadedTemplate);
@@ -233,13 +275,9 @@ export default function ShiftConfirmation({
     );
     setSending(true);
     try {
-      const response = await fetch("/api/offers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ offers } satisfies SendOffers),
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const { sent }: { sent: number } = await response.json();
+      const { sent } = await sendJson<{ sent: number }>("/api/offers", "POST", {
+        offers,
+      } satisfies SendOffers);
       toast.success("Emails marked as sent", {
         description: `${volunteerCount(sent)} marked Pending`,
       });
@@ -294,24 +332,7 @@ export default function ShiftConfirmation({
               <ul className="flex flex-col gap-2">
                 {day.shifts.map((shift) => (
                   <li key={shift.id} className="flex items-start gap-3">
-                    <p className="flex w-100 shrink-0 gap-2 text-body1 whitespace-nowrap text-black">
-                      {!shift.allDay && (
-                        <>
-                          <span>
-                            {timeLabel(new Date(shift.start))}
-                            {"  –  "}
-                            {timeLabel(new Date(shift.end))}
-                          </span>
-                          <span
-                            aria-hidden
-                            className="text-body2 font-black text-navy-900"
-                          >
-                            ·
-                          </span>
-                        </>
-                      )}
-                      <span className="truncate">{shift.position}</span>
-                    </p>
+                    <ShiftLabel shift={shift} />
                     <ul
                       aria-label={`Recipients for ${shift.position}`}
                       className="flex min-w-0 flex-1 flex-wrap items-center gap-2"

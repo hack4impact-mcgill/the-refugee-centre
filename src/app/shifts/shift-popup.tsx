@@ -117,6 +117,8 @@ type ShiftPopupProps = {
   suspended?: boolean;
 };
 
+const REQUIRED_LANGUAGES_ID = "shift-required-languages";
+
 export default function ShiftPopup({
   draft,
   positions,
@@ -294,8 +296,10 @@ export default function ShiftPopup({
 
   // Escape or a click anywhere else closes the popup (discarding any edits),
   // like Google Calendar.
+  // Auto-assign's dialogs close themselves first.
+  const paused = suspended || assignments.autoAssignProblem !== null;
   useEffect(() => {
-    if (suspended) return;
+    if (paused) return;
     function handleKeyDown(event: KeyboardEvent) {
       // Already handled by a field, e.g. closing the position picker's list
       if (event.defaultPrevented) return;
@@ -316,7 +320,7 @@ export default function ShiftPopup({
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("pointerdown", handlePointerDown);
     };
-  }, [onDiscard, suspended, isNew, id]);
+  }, [onDiscard, paused, isNew, id]);
 
   const cardClassName =
     "flex min-h-0 flex-col rounded-lg border border-sandstone-400 bg-white shadow-[-4px_4px_10px_0_rgba(0,0,0,0.05)]";
@@ -571,10 +575,10 @@ export default function ShiftPopup({
               >
                 <Field
                   label="Required languages"
-                  htmlFor="shift-required-languages"
+                  htmlFor={REQUIRED_LANGUAGES_ID}
                 >
                   <MultiSelect
-                    id="shift-required-languages"
+                    id={REQUIRED_LANGUAGES_ID}
                     label="Required languages"
                     placeholder="Add a language"
                     options={LANGUAGE_OPTIONS}
@@ -624,6 +628,16 @@ export default function ShiftPopup({
                   volunteers={volunteers}
                   state={assignments}
                   highlightedRow={highlightedRow}
+                  onChangeRequirement={(requirement) => {
+                    if (requirement === "languages") {
+                      document.getElementById(REQUIRED_LANGUAGES_ID)?.focus();
+                      return;
+                    }
+                    resizing(() => {
+                      setTab("info");
+                      setHighlightedRow(null);
+                    });
+                  }}
                 />
               </div>
             )}

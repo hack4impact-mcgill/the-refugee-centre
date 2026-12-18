@@ -13,11 +13,11 @@ import { offerTemplateSchema } from "@/lib/schemas/offer-email";
 import { formatShiftWhen } from "@/lib/shift-history";
 import TemplateEditor, { smallButtonClassName } from "./template-editor";
 
-const footerButtonClassName =
+export const footerButtonClassName =
   "flex cursor-pointer items-center justify-center gap-3 rounded-lg border px-2.5 py-2 text-body1 leading-5.5 disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait";
-const primaryClassName =
+export const primaryClassName =
   "border-navy-900 bg-navy-900 text-white transition-opacity hover:opacity-90";
-const secondaryClassName =
+export const secondaryClassName =
   "border-navy-900 text-navy-900 transition-colors hover:bg-sandstone-200";
 
 /**

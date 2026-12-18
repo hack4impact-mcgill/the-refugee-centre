@@ -47,6 +47,7 @@ import type {
 } from "@/lib/schemas/shift";
 import type { PositionOption } from "@/lib/schemas/position";
 import { volunteerCount, type VolunteerOption } from "@/lib/assignments";
+import AutoAssignConfirmation from "./auto-assign-confirmation";
 import ShiftConfirmation from "./shift-confirmation";
 import ShiftPopup from "./shift-popup";
 import { trackShiftOutline, untrackShiftOutline } from "./shift-outline";
@@ -333,6 +334,11 @@ export default function Schedule({
   } | null>(null);
   // The dates shown when "Send emails" was clicked, while its dialog is open
   const [sendRange, setSendRange] = useState<{
+    start: Date;
+    end: Date;
+  } | null>(null);
+  // The dates shown when "Auto-assign vacancies" was clicked, while it's open
+  const [autoAssignRange, setAutoAssignRange] = useState<{
     start: Date;
     end: Date;
   } | null>(null);
@@ -826,7 +832,16 @@ export default function Schedule({
               {error}
             </p>
           )}
-          <button type="button" className={actionButtonClassName}>
+          <button
+            type="button"
+            onClick={() => {
+              const range = loadedRange.current;
+              if (range) {
+                setAutoAssignRange({ start: range.start, end: range.end });
+              }
+            }}
+            className={actionButtonClassName}
+          >
             <FaMagic aria-hidden className="size-5.5" />
             Auto-assign vacancies
           </button>
@@ -987,6 +1002,17 @@ export default function Schedule({
           onClose={() => setSendRange(null)}
           onSent={() => setPopupVersion((version) => version + 1)}
           onOpenShift={openShiftAt}
+        />
+      )}
+
+      {autoAssignRange && (
+        <AutoAssignConfirmation
+          range={autoAssignRange}
+          onClose={() => setAutoAssignRange(null)}
+          onAccepted={() => {
+            void reloadShifts();
+            setPopupVersion((version) => version + 1);
+          }}
         />
       )}
 

@@ -24,12 +24,18 @@ export type RankingAssignment = {
   status: AssignmentStatus;
   attendance: Attendance;
   shift: { startTime: Date; endTime: Date };
+  /**
+   * Picked earlier in the same batch (plan.ts): it still clashes and counts
+   * toward the week, but its offer goes out with this one's.
+   */
+  inBatch?: boolean;
 };
 
 export type RankingShift = {
   id: string;
   startTime: Date;
   endTime: Date;
+  allDay: boolean;
   positionId: string;
   requiredLanguages: Language[];
 };

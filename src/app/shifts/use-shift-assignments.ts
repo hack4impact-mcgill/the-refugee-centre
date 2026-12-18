@@ -9,23 +9,47 @@ import {
   type AssignmentRecord,
   type AssignmentsResult,
   type ShownStatus,
+  type Suggestions,
   type VolunteerOption,
 } from "@/lib/assignments";
+import type { RequirementCount } from "@/lib/ranking/filters";
+import type { RankingShift } from "@/lib/ranking/types";
 import type { AssignmentChange, StatusChange } from "@/lib/schemas/assignment";
+import { fetchJson, sendJson } from "./fetch-json";
+
+/** Auto-assign's toasts replace each other rather than stack */
+const AUTO_ASSIGN_TOAST = "auto-assign";
+
+/** Why auto-assign placed nobody, for the tab's dialog */
+type AutoAssignProblem =
+  { kind: "noMatches"; requirements: RequirementCount[] } | { kind: "failed" };
+
+/** Up to `limit` suggested volunteers for the shift as the popup shows it */
+async function fetchSuggestions(
+  shiftId: string,
+  shift: Omit<RankingShift, "id">,
+  limit: number,
+): Promise<Suggestions> {
+  const query = new URLSearchParams({
+    limit: String(limit),
+    startTime: shift.startTime.toISOString(),
+    endTime: shift.endTime.toISOString(),
+    allDay: String(shift.allDay),
+    positionId: shift.positionId,
+  });
+  for (const language of shift.requiredLanguages) {
+    query.append("requiredLanguages", language);
+  }
+  return fetchJson(`/api/shifts/${shiftId}/suggestions?${query}`);
+}
 
 /** Sends a JSON change to the assignments API */
-async function send(
+function send(
   url: string,
   method: "POST" | "DELETE" | "PATCH",
   body: AssignmentChange | StatusChange,
 ): Promise<AssignmentsResult> {
-  const response = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(await response.text());
-  return response.json();
+  return sendJson(url, method, body);
 }
 
 function changeAssignments(
@@ -38,9 +62,9 @@ function changeAssignments(
 
 /**
  * The Volunteers tab's state. Volunteers are first placed in the shift's
- * empty rows, which is only kept here (auto-assign will fill rows the same
- * way, for an admin to check). Assigning is what saves everyone placed.
- * Saved volunteers can be selected to remove several at once.
+ * empty rows, which is only kept here (auto-assign fills rows the same way,
+ * for an admin to check). Assigning is what saves everyone placed. Saved
+ * volunteers can be selected to remove several at once.
  */
 export function useShiftAssignments({
   shiftId,
@@ -68,6 +92,10 @@ export function useShiftAssignments({
   const [pending, setPending] = useState<"assign" | "remove" | null>(null);
   // The volunteer whose status is being changed
   const [changingStatus, setChangingStatus] = useState<string | null>(null);
+  // Waiting for auto-assign's suggestions
+  const [suggesting, setSuggesting] = useState(false);
+  const [autoAssignProblem, setAutoAssignProblem] =
+    useState<AutoAssignProblem | null>(null);
 
   useEffect(() => {
     if (isNew) return;
@@ -117,6 +145,69 @@ export function useShiftAssignments({
   /** Takes a placed volunteer back out of their row */
   function unplace(volunteerId: string) {
     setPlaced((current) => current.filter(({ id }) => id !== volunteerId));
+  }
+
+  /**
+   * Fills up to `spots` empty rows with the best-ranked volunteers for
+   * `shift`, as `place` does, skipping anyone already placed. Says so when
+   * fewer are eligible than there are rows, and sets `autoAssignProblem` when
+   * nobody is or the request fails. The tab keeps volunteers from being placed
+   * by hand meanwhile (see `suggesting`).
+   */
+  async function autoAssign(
+    shift: Omit<RankingShift, "id">,
+    volunteers: VolunteerOption[],
+    spots: number,
+  ) {
+    if (suggesting || spots <= 0) return;
+    setSuggesting(true);
+    setAutoAssignProblem(null);
+    try {
+      // Placed volunteers aren't saved, so may be suggested again: ask for
+      // enough to fill every row without them.
+      const { volunteerIds, requirements } = await fetchSuggestions(
+        shiftId,
+        shift,
+        spots + placed.length,
+      );
+      if (requirements) {
+        setAutoAssignProblem({ kind: "noMatches", requirements });
+        return;
+      }
+      const placedIds = new Set(placed.map(({ id }) => id));
+      const byId = new Map(
+        volunteers.map((volunteer) => [volunteer.id, volunteer]),
+      );
+      const found = volunteerIds
+        .filter((id) => !placedIds.has(id))
+        .flatMap((id) => byId.get(id) ?? [])
+        .slice(0, spots);
+
+      setPlaced((current) => [...current, ...found]);
+
+      const toastOptions = {
+        id: AUTO_ASSIGN_TOAST,
+        description: found.length
+          ? "Review them, then assign."
+          : "You can still add anyone from the search.",
+      };
+      if (found.length === spots) {
+        toast.success(`${volunteerCount(found.length)} placed`, toastOptions);
+      } else {
+        toast.warning(
+          found.length
+            ? `Only ${found.length} eligible for ${spots} open ${spots === 1 ? "spot" : "spots"}`
+            : // Everyone who fits is placed already
+              "No more eligible volunteers for this shift",
+          toastOptions,
+        );
+      }
+    } catch (err) {
+      console.error(err);
+      setAutoAssignProblem({ kind: "failed" });
+    } finally {
+      setSuggesting(false);
+    }
   }
 
   /** Drops placed volunteers from the bottom so the rows fit `spots` */
@@ -208,9 +299,13 @@ export function useShiftAssignments({
     selectedCount: selectedSaved.length,
     pending,
     changingStatus,
+    suggesting,
+    autoAssignProblem,
+    dismissAutoAssignProblem: () => setAutoAssignProblem(null),
     toggle,
     place,
     unplace,
+    autoAssign,
     fitTo,
     assign,
     remove,

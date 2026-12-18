@@ -10,7 +10,6 @@ import {
   type MouseEvent,
 } from "react";
 import { BsInfoCircle, BsPlus, BsSearch, BsX } from "react-icons/bs";
-import { FaMagic } from "react-icons/fa";
 import Avatar from "@/components/avatar";
 import StatusMenu from "@/components/status-menu";
 import { useAnchoredPosition } from "@/components/use-anchored-position";
@@ -22,8 +21,14 @@ import {
   type ShownStatus,
   type VolunteerOption,
 } from "@/lib/assignments";
+import type { RequirementCount } from "@/lib/ranking/filters";
 import { searchByName } from "@/lib/search";
 import type { ShiftDraft } from "@/lib/shifts";
+import {
+  AutoAssignErrorDialog,
+  NoMatchesDialog,
+  primaryButtonClassName,
+} from "./auto-assign-dialogs";
 import EmptyRow, { useEmptyRows } from "./empty-row";
 import { reducedMotion } from "./popup-motion";
 import type { ShiftAssignments } from "./use-shift-assignments";
@@ -177,6 +182,7 @@ export default function VolunteerAssignments({
   volunteers,
   state,
   highlightedRow = null,
+  onChangeRequirement,
 }: {
   draft: ShiftDraft;
   /** Every volunteer, alphabetically */
@@ -184,6 +190,8 @@ export default function VolunteerAssignments({
   state: ShiftAssignments;
   /** A volunteer's id or EMPTY_ROW, to `highlight` when the tab opens */
   highlightedRow?: string | null;
+  /** Shows where to change a requirement nobody met */
+  onChangeRequirement: (requirement: RequirementCount["requirement"]) => void;
 }) {
   const id = useId();
   const searchId = `${id}-search`;
@@ -211,12 +219,25 @@ export default function VolunteerAssignments({
     loadError,
     pending,
     changingStatus,
+    suggesting,
+    autoAssignProblem,
   } = state;
   const disabled = loading || loadError;
+  // Nobody is placed by hand while auto-assign's suggestions are on their way.
+  const placingDisabled = disabled || suggesting;
   const emptyRows = Math.max(
     0,
     draft.volunteersNeeded - active.length - placed.length,
   );
+  // A past shift has nobody left to auto-assign, as in the design.
+  const [openedAt] = useState(() => new Date());
+  const ended = draft.end <= openedAt;
+  // Why auto-assign can't run, if it can't
+  const autoAssignBlocker = !draft.position
+    ? "Pick a position first"
+    : emptyRows <= 0
+      ? "Every row is filled"
+      : null;
 
   // Includes rows still animating out
   const emptyRowList = useEmptyRows(emptyRows, draft.volunteersNeeded);
@@ -274,7 +295,7 @@ export default function VolunteerAssignments({
   }
 
   function choose(volunteer: VolunteerOption) {
-    if (emptyRows <= 0) return;
+    if (emptyRows <= 0 || suggesting) return;
     state.place(volunteer);
     setQuery("");
     setActiveIndex(0);
@@ -308,6 +329,33 @@ export default function VolunteerAssignments({
         close();
         break;
     }
+  }
+
+  function runAutoAssign() {
+    if (!position) return;
+    state.autoAssign(
+      {
+        startTime: start,
+        endTime: end,
+        allDay,
+        positionId: position.id,
+        requiredLanguages,
+      },
+      volunteers,
+      emptyRows,
+    );
+  }
+
+  /** From the no-matches dialog: to the field behind the unmet requirement */
+  function changeRequirements(requirement: RequirementCount["requirement"]) {
+    state.dismissAutoAssignProblem();
+    onChangeRequirement(requirement);
+  }
+
+  function chooseManually() {
+    state.dismissAutoAssignProblem();
+    searchRef.current?.focus();
+    setOpen(true);
   }
 
   return (
@@ -348,7 +396,7 @@ export default function VolunteerAssignments({
         <div className="min-w-0 flex-1">
           <div
             className={`flex h-9.5 items-center gap-3 rounded-lg border border-sandstone-300 bg-white px-3 focus-within:border-navy-700 ${
-              disabled ? "opacity-60" : ""
+              placingDisabled ? "opacity-60" : ""
             }`}
           >
             <BsSearch
@@ -369,7 +417,7 @@ export default function VolunteerAssignments({
                 activeMatch ? optionId(activeIndex) : undefined
               }
               autoComplete="off"
-              disabled={disabled}
+              disabled={placingDisabled}
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
@@ -448,16 +496,18 @@ export default function VolunteerAssignments({
           )}
         </div>
 
-        {/* TODO: fill the empty rows with the best-ranked volunteers. */}
-        <button
-          type="button"
-          disabled
-          aria-label="Auto-assign volunteers"
-          title="Auto-assign volunteers (coming soon)"
-          className="flex size-9.5 shrink-0 cursor-not-allowed items-center justify-center rounded-lg bg-navy-400 text-navy-900"
-        >
-          <FaMagic aria-hidden className="size-4.5" />
-        </button>
+        {!ended && (
+          <button
+            type="button"
+            disabled={disabled || autoAssignBlocker !== null}
+            aria-busy={suggesting || undefined}
+            title={autoAssignBlocker ?? undefined}
+            onClick={runAutoAssign}
+            className={`${primaryButtonClassName} shrink-0 disabled:cursor-not-allowed disabled:bg-navy-400 disabled:text-navy-900 aria-busy:cursor-wait aria-busy:opacity-70`}
+          >
+            {suggesting ? "Auto-assigning…" : "Auto-assign volunteers"}
+          </button>
+        )}
       </div>
 
       {loadError ? (
@@ -502,7 +552,7 @@ export default function VolunteerAssignments({
                 data-highlighted={
                   (index === 0 && highlightedRow === EMPTY_ROW) || undefined
                 }
-                disabled={disabled}
+                disabled={placingDisabled}
                 onClick={() => {
                   searchRef.current?.focus();
                   setOpen(true);
@@ -525,6 +575,28 @@ export default function VolunteerAssignments({
             />
           ))}
         </ul>
+      )}
+
+      {autoAssignProblem?.kind === "noMatches" && position && (
+        <NoMatchesDialog
+          requirements={autoAssignProblem.requirements}
+          shift={{
+            positionName: position.name,
+            start,
+            end,
+            allDay,
+            requiredLanguages,
+          }}
+          onClose={state.dismissAutoAssignProblem}
+          onChangeRequirements={changeRequirements}
+          onChooseManually={chooseManually}
+        />
+      )}
+      {autoAssignProblem?.kind === "failed" && (
+        <AutoAssignErrorDialog
+          onCancel={state.dismissAutoAssignProblem}
+          onRetry={runAutoAssign}
+        />
       )}
     </section>
   );
