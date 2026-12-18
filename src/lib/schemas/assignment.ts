@@ -43,6 +43,27 @@ export const suggestionsQuerySchema = shiftFields
   })
   .refine(endNotBeforeStart, endBeforeStartError);
 
+/** The most shifts POST /api/auto-assign fills at once */
+export const MAX_AUTO_ASSIGN_SHIFTS = 200;
+
+/** The body POST /api/auto-assign accepts: the volunteers to assign to each shift */
+export const acceptAutoAssignSchema = z.object({
+  assignments: z
+    .array(
+      z.object({ shiftId: z.uuid(), volunteerIds: volunteerIdsSchema.min(1) }),
+    )
+    .min(1)
+    .max(MAX_AUTO_ASSIGN_SHIFTS)
+    .refine(
+      (assignments) =>
+        new Set(assignments.map(({ shiftId }) => shiftId)).size ===
+        assignments.length,
+      { message: "Each shift must appear once" },
+    ),
+});
+
+export type AcceptAutoAssign = z.input<typeof acceptAutoAssignSchema>;
+
 /** The most offers POST /api/offers marks sent at once */
 export const MAX_OFFERS = 500;
 

@@ -98,6 +98,26 @@ export type Suggestions = {
   requirements?: RequirementCount[];
 };
 
+/**
+ * A shift GET /api/auto-assign would fill, for the schedule-wide
+ * confirmation: who, best first, at most its open spots, then `alternates`
+ * who also fit, to swap in. Only names and order, as with `Suggestions`.
+ * When it can't be filled, `requirements` says why, as counts.
+ */
+export type AutoAssignShift = {
+  id: string;
+  /** ISO dates */
+  start: string;
+  end: string;
+  allDay: boolean;
+  position: string;
+  requiredLanguages: Language[];
+  openSpots: number;
+  volunteers: { id: string; name: string }[];
+  alternates: { id: string; name: string }[];
+  requirements?: RequirementCount[];
+};
+
 /** The status pill beside a volunteer, and the colour of their avatar */
 export const STATUS_STYLES: Record<
   ShownStatus,
