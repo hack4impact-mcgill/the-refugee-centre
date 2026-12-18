@@ -1,6 +1,6 @@
 import { summarizeAttendance } from "./attendance";
 import type { RankingConfig } from "./config";
-import { isEligible } from "./filters";
+import { groupByVolunteer, isEligible } from "./filters";
 import type {
   RankedCandidate,
   RankingAssignment,
@@ -35,8 +35,10 @@ export function rankVolunteers(
   now: Date,
   config: RankingConfig,
 ): RankedCandidate[] {
+  // Grouped once, as a batch ranks for every shift in it (plan.ts)
+  const byVolunteer = groupByVolunteer(assignments);
   const assignmentsOf = (volunteer: RankingVolunteer) =>
-    assignments.filter(({ volunteerId }) => volunteerId === volunteer.id);
+    byVolunteer.get(volunteer.id) ?? [];
   const tiebreak = (volunteerId: string) =>
     hash(`${config.tiebreakSeed}:${shift.id}:${volunteerId}`);
 

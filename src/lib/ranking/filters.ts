@@ -8,6 +8,25 @@ import type {
   RankingVolunteer,
 } from "./types";
 
+/** Each volunteer's assignments, by their id */
+export function groupByVolunteer(assignments: RankingAssignment[]) {
+  const byVolunteer = new Map<string, RankingAssignment[]>();
+  for (const assignment of assignments) {
+    const own = byVolunteer.get(assignment.volunteerId) ?? [];
+    own.push(assignment);
+    byVolunteer.set(assignment.volunteerId, own);
+  }
+  return byVolunteer;
+}
+
+/**
+ * Whether a volunteer's free-text status marks them inactive, which leaves
+ * them out of auto-assign. Any other status, or none, counts as active.
+ */
+export function isInactive(status: string | null) {
+  return status?.trim().toLowerCase() === "inactive";
+}
+
 export function noShowCount(assignments: RankingAssignment[]) {
   return assignments.filter(
     ({ status, attendance }) =>
@@ -57,10 +76,13 @@ export function meetsRequirements(
       assignment.shift.startTime < shift.endTime &&
       shift.startTime < assignment.shift.endTime,
   );
-  // An ASSIGNED volunteer is about to be sent an offer, so counts as one.
+  // An ASSIGNED volunteer is about to be sent an offer, so counts as one,
+  // unless it was picked in this batch: those offers go out together.
   const hasPendingOffer = assignments.some(
-    ({ shiftId, status }) =>
-      shiftId !== shift.id && (status === "PENDING" || status === "ASSIGNED"),
+    ({ shiftId, status, inBatch }) =>
+      shiftId !== shift.id &&
+      !inBatch &&
+      (status === "PENDING" || status === "ASSIGNED"),
   );
   const shiftsThatWeek = active.filter((assignment) =>
     isSameWeek(assignment.shift.startTime, shift.startTime, config.timeZone),
@@ -104,12 +126,7 @@ export function requirementCounts(
   shift: RankingShift,
   config: RankingConfig,
 ): RequirementCount[] {
-  const byVolunteer = new Map<string, RankingAssignment[]>();
-  for (const assignment of assignments) {
-    const own = byVolunteer.get(assignment.volunteerId) ?? [];
-    own.push(assignment);
-    byVolunteer.set(assignment.volunteerId, own);
-  }
+  const byVolunteer = groupByVolunteer(assignments);
   let remaining = volunteers.map((volunteer) =>
     meetsRequirements(
       volunteer,
