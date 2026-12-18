@@ -1,6 +1,12 @@
 "use client";
 
-import type { ReactNode, Ref } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import {
   BsArrowRepeat,
   BsCardText,
@@ -31,6 +37,42 @@ const iconButtonClassName =
 // Keyboard focus shows the hover shade
 const pillClassName =
   "flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full border py-0.5 pl-0.5 whitespace-nowrap outline-none transition-[filter] hover:brightness-95 focus-visible:brightness-95";
+
+/**
+ * The widths (px) of the placeholder pills drawn while a shift's volunteers
+ * load, in turn, so they look like names of different lengths
+ */
+const SKELETON_PILL_WIDTHS = [76, 92, 68, 84, 100, 72, 88, 80];
+
+/**
+ * Grey pills, one per volunteer the shift needs, standing in for its
+ * volunteers and open spots while they load. They're as many and as tall as
+ * the real pills, so the popup keeps its size when those arrive, and only
+ * appear after a moment, so a quick load doesn't flash them. A band of light
+ * sweeps across them (.skeleton-shimmer) to show they're loading.
+ */
+function VolunteerPillsSkeleton({ count }: { count: number }) {
+  return (
+    <div
+      role="status"
+      className="flex animate-skeleton-in flex-wrap gap-1.5 pt-1"
+    >
+      <span className="sr-only">Loading volunteers…</span>
+      {Array.from({ length: Math.max(count, 1) }, (_, i) => (
+        <span
+          key={i}
+          aria-hidden
+          style={{
+            width: SKELETON_PILL_WIDTHS[i % SKELETON_PILL_WIDTHS.length],
+          }}
+          className="skeleton-shimmer flex h-7 items-center rounded-full bg-sandstone-300 pl-0.75"
+        >
+          <span className="size-5.5 rounded-full bg-sandstone-400" />
+        </span>
+      ))}
+    </div>
+  );
+}
 
 /** "1 volunteer · French required · Arabic preferred" */
 function volunteersLine(draft: ShiftDraft) {
@@ -94,19 +136,35 @@ export default function ShiftSummary({
 }) {
   const repeat = repeatOf(draft.recurrence);
   const openSpots = draft.volunteersNeeded - assignments.active.length;
-  const addLabel = `Add a volunteer (${openSpots} ${openSpots === 1 ? "spot" : "spots"} open)`;
+  const header = useRef<HTMLDivElement>(null);
+  const buttons = useRef<HTMLDivElement>(null);
+  const [buttonsAbove, setButtonsAbove] = useState(false);
+
+  useLayoutEffect(() => {
+    const headerRow = header.current;
+    const buttonRow = buttons.current;
+    if (!headerRow || !buttonRow) return;
+    const measure = () =>
+      setButtonsAbove(headerRow.offsetHeight > buttonRow.offsetHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(headerRow);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <div className="flex min-h-0 flex-col gap-1 p-3">
+    <div
+      className={`flex min-h-0 flex-col gap-1 px-4 pb-5 ${buttonsAbove ? "pt-4" : "pt-5"}`}
+    >
       {/* The title shares the buttons' row (28px line + 2px either side = the
           32px buttons), widening the popup if it needs to. If it's too long
           for that even at the popup's widest, the buttons go on a row above
           it (wrap-reverse). Longer still, it wraps; it's never cut short. */}
-      <div className="flex shrink-0 flex-wrap-reverse gap-x-8">
+      <div ref={header} className="flex shrink-0 flex-wrap-reverse gap-x-8">
         <h2 className="max-w-full min-w-0 px-1 py-0.5 text-h5 font-normal! text-balance wrap-break-word text-navy-900">
           {titleOf(draft)}
         </h2>
-        <div className="ml-auto flex shrink-0 gap-1">
+        <div ref={buttons} className="ml-auto flex shrink-0 gap-1">
           <button
             ref={editButtonRef}
             type="button"
@@ -177,12 +235,13 @@ export default function ShiftSummary({
                 Couldn&apos;t load this shift&apos;s volunteers.
               </span>
             ) : assignments.loading ? (
-              <span className="text-sandstone-600">Loading volunteers…</span>
+              <VolunteerPillsSkeleton count={draft.volunteersNeeded} />
             ) : (
               <ul
                 aria-label="Volunteers on this shift"
-                // Wraps onto as many rows as it needs
-                className="flex flex-wrap gap-1.5 pt-1"
+                // Wraps onto as many rows as it needs, fading in over the
+                // placeholders
+                className="flex animate-fade-in flex-wrap gap-1.5 pt-1"
               >
                 {assignments.active.map(({ volunteerId, name, status }) => (
                   <li key={volunteerId} className="flex max-w-full min-w-0">
@@ -209,20 +268,20 @@ export default function ShiftSummary({
                     </button>
                   </li>
                 ))}
-                {/* Just one, however many volunteers are missing */}
-                {openSpots > 0 && (
-                  <li className="flex">
+                {/* One per volunteer still missing */}
+                {Array.from({ length: Math.max(openSpots, 0) }, (_, i) => (
+                  <li key={`open-${i}`} className="flex">
                     <button
                       type="button"
                       onClick={() => onOpenVolunteers(EMPTY_ROW)}
-                      aria-label={addLabel}
-                      title={addLabel}
+                      aria-label={`Add a volunteer (open spot ${i + 1} of ${openSpots})`}
+                      title="Add a volunteer"
                       className={`${pillClassName} pr-1.5 ${emptySlotClassName}`}
                     >
                       <EmptySlotIcon />
                     </button>
                   </li>
-                )}
+                ))}
               </ul>
             )}
           </Row>

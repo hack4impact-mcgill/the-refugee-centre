@@ -98,8 +98,11 @@ type ShiftPopupProps = {
    * number as saved (assigning past it raises it)
    */
   onAssignmentsSaved: (volunteersNeeded: number) => void;
-  /** `scope` is which shifts of its series the edit applies to */
-  onSave: (scope: SeriesScope) => void;
+  /**
+   * `scope` is which shifts of its series the edit applies to. A new shift
+   * also gets the `volunteerIds` placed in its rows, assigned as it's created.
+   */
+  onSave: (scope: SeriesScope, volunteerIds?: string[]) => void;
   onDelete: (scope: SeriesScope) => void;
   /** Closes the popup, throwing away any unsaved changes */
   onDiscard: () => void;
@@ -182,10 +185,11 @@ export default function ShiftPopup({
     onSaved: onAssignmentsSaved,
   });
   const assigned = assignments.active.length;
-  // The Volunteers tab's main button assigns once volunteers placed in rows
-  // are selected, and saves the shift otherwise.
+  // The Volunteers tab's main button assigns once volunteers are placed in
+  // rows, and saves the shift otherwise. A new shift's placed volunteers are
+  // assigned by creating it.
   const assigning =
-    tab === "volunteers" && assignments.selectedPlaced.length > 0;
+    !isNew && tab === "volunteers" && assignments.placed.length > 0;
 
   // The rows animate themselves (empty-row.tsx)
   function changeVolunteersNeeded(volunteersNeeded: number) {
@@ -206,7 +210,12 @@ export default function ShiftPopup({
 
   function save() {
     if (inSeries) resizing(() => setConfirming("save"));
-    else onSave("this");
+    else if (isNew) {
+      onSave(
+        "this",
+        assignments.placed.map(({ id }) => id),
+      );
+    } else onSave("this");
   }
 
   function remove() {
@@ -629,7 +638,7 @@ export default function ShiftPopup({
                 >
                   {assignments.pending === "assign"
                     ? "Assigning…"
-                    : `Assign ${volunteerCount(assignments.selectedPlaced.length)}`}
+                    : `Assign ${volunteerCount(assignments.placed.length)}`}
                 </button>
               ) : (
                 /* Disabled until the shift has a position, as in the design */
@@ -646,9 +655,11 @@ export default function ShiftPopup({
                 >
                   {pending === "save"
                     ? "Saving…"
-                    : draft.isNew
-                      ? "Create shift"
-                      : "Save shift"}
+                    : !isNew
+                      ? "Save shift"
+                      : assignments.placed.length
+                        ? `Create and assign ${volunteerCount(assignments.placed.length)}`
+                        : "Create shift"}
                 </button>
               )}
               <button
