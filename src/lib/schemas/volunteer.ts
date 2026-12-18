@@ -14,12 +14,8 @@ const optionalText = z
   .transform((value) => value || null);
 
 const optionalBoolean = z
-  .enum(["", "true", "false", "on", "off", "yes", "no"])
-  .transform((value) => {
-    if (value === "true" || value === "on" || value === "yes") return true;
-    if (value === "false" || value === "off" || value === "no") return false;
-    return null;
-  });
+  .enum(["", "true", "false"])
+  .transform((value) => (value === "" ? null : value === "true"));
 
 /**
  * Accepts a phone number in any common format and stores it in E.164, e.g.
@@ -76,21 +72,12 @@ export const volunteerInputSchema = z.object({
     .min(1, "Enter the volunteer's email address.")
     .pipe(z.email("Enter a valid email address.")),
   phone: phoneSchema,
-  status: z
-    .string()
-    .trim()
-    .transform((value) => value || null),
+  status: optionalText,
+  gender: optionalText,
+  frequency: optionalText,
   languages: z
     .array(z.enum(Language))
     .transform((languages) => [...new Set(languages)]),
-  gender: z
-    .string()
-    .trim()
-    .transform((value) => value || null),
-  frequency: z
-    .string()
-    .trim()
-    .transform((value) => value || null),
   license: optionalBoolean,
   car: optionalBoolean,
   positionIds: z
@@ -113,14 +100,16 @@ export type VolunteerRecord = {
   id: string;
   createdAt: Date;
   name: string;
-  email: string | null;
+  email: string;
   phone: string | null;
   status: string | null;
   gender: string | null;
+  frequency: string | null;
+  license: boolean | null;
+  car: boolean | null;
   languages: Language[];
   positions: { id: string; name: string }[];
   /** Accepted shifts the volunteer showed up to, over all time. */
-  frequency: string | null;
   attendedShifts: number;
   /** Accepted shifts the volunteer didn't show up to, over all time. */
   noShows: number;
@@ -131,8 +120,6 @@ export type VolunteerRecord = {
   notAcceptedShifts: number;
   /** Weekly windows; minutes are counted from midnight. */
   availability: AvailabilityWindow[];
-  license: boolean | null;
-  car: boolean | null;
   notes: string | null;
 };
 

@@ -14,6 +14,7 @@ import { BsSaveFill } from "react-icons/bs";
 import { Language } from "@/generated/prisma/enums";
 import { toast } from "@/components/toast";
 import MultiSelect from "@/components/multi-select";
+import PhoneInput from "@/components/phone-input";
 import type { VolunteerRecord } from "@/lib/schemas/volunteer";
 import {
   createVolunteer,
@@ -91,6 +92,35 @@ function TextField({
   );
 }
 
+function YesNoField({
+  id,
+  label,
+  defaultValue,
+  error,
+}: {
+  id: string;
+  label: string;
+  defaultValue: boolean | null;
+  error?: string;
+}) {
+  return (
+    <FormField id={id} label={label} error={error}>
+      <select
+        id={id}
+        name={id}
+        defaultValue={defaultValue === null ? "" : String(defaultValue)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={inputClassName}
+      >
+        <option value="">Not specified</option>
+        <option value="true">Yes</option>
+        <option value="false">No</option>
+      </select>
+    </FormField>
+  );
+}
+
 /**
  * The add-volunteer form, or with `volunteer`, the edit form for that
  * volunteer, filled in with their current details.
@@ -149,8 +179,6 @@ export default function VolunteerForm({
     for (const positionId of positionIds) {
       formData.append("positionIds", positionId);
     }
-    formData.set("license", formData.has("license") ? "true" : "false");
-    formData.set("car", formData.has("car") ? "true" : "false");
     formData.set("availability", JSON.stringify(windows));
     startTransition(() => formAction(formData));
   }
@@ -209,15 +237,18 @@ export default function VolunteerForm({
           defaultValue={volunteer?.email ?? ""}
           error={fieldErrors.email}
         />
-        <TextField
-          id="phone"
-          label="Phone Number"
-          type="tel"
-          autoComplete="off"
-          placeholder="+1 (XXX) XXX-XXXX"
-          defaultValue={volunteer?.phone ?? ""}
-          error={fieldErrors.phone}
-        />
+        <FormField id="phone" label="Phone Number" error={fieldErrors.phone}>
+          <PhoneInput
+            id="phone"
+            name="phone"
+            autoComplete="off"
+            placeholder="(514) 555-0101"
+            defaultValue={volunteer?.phone}
+            aria-invalid={fieldErrors.phone ? true : undefined}
+            aria-describedby={fieldErrors.phone ? "phone-error" : undefined}
+            className={inputClassName}
+          />
+        </FormField>
         <TextField
           id="status"
           label="Status"
@@ -239,32 +270,18 @@ export default function VolunteerForm({
           defaultValue={volunteer?.frequency ?? ""}
           error={fieldErrors.frequency}
         />
-        <FormField id="license" label="Driver's License">
-          <label className="flex h-9 items-center gap-2 text-body2 text-navy-900">
-            <input
-              id="license"
-              name="license"
-              type="checkbox"
-              value="true"
-              defaultChecked={volunteer?.license === true}
-              className="size-4 accent-navy-900"
-            />
-            Has a driver&apos;s license
-          </label>
-        </FormField>
-        <FormField id="car" label="Car">
-          <label className="flex h-9 items-center gap-2 text-body2 text-navy-900">
-            <input
-              id="car"
-              name="car"
-              type="checkbox"
-              value="true"
-              defaultChecked={volunteer?.car === true}
-              className="size-4 accent-navy-900"
-            />
-            Has access to a car
-          </label>
-        </FormField>
+        <YesNoField
+          id="license"
+          label="Driver's License"
+          defaultValue={volunteer?.license ?? null}
+          error={fieldErrors.license}
+        />
+        <YesNoField
+          id="car"
+          label="Car"
+          defaultValue={volunteer?.car ?? null}
+          error={fieldErrors.car}
+        />
 
         <FormField id="languages" label="Spoken Languages">
           <div className="w-full max-w-90">
